@@ -83,6 +83,42 @@ public class PublishPlannerTests
         Assert.Equal("2.0.0", request.Notes.AppVersion);
     }
 
+    [Fact]
+    public void Publish_plan_reads_the_guide_and_its_privacy_warning_from_the_check()
+    {
+        using var remote = new DocsRemote();
+        var reshoot = """
+            { "state": "pending-approval", "export": "export/export.mp4", "clean": true, "summary": "ok",
+              "privacy": { "scanned": true, "findings": 0, "open": 0, "items": [] },
+              "guide": { "path": "export/elsewhere/guide.md", "steps": 1, "images": 0, "changed": 1, "redacted": 0, "privacyWarning": "1 finding still visible in 01-open.png" } }
+            """;
+        var (folder, entry) = Check(remote, CheckJson(reshoot: reshoot), guide: false);
+        remote.Write("export/elsewhere/guide.md", "# Export");
+
+        var refused = PublishPlanner.Plan(Video(), entry, folder, environment: NoEnvironment);
+        var accepted = PublishPlanner.Plan(Video(), entry, folder, acceptPrivacy: true, environment: NoEnvironment);
+
+        Assert.Contains("Guide: 1 finding still visible", refused.Skipped);
+        Assert.Equal(Path.Combine(remote.Out, "export", "elsewhere", "guide.md"), accepted.Request!.Files[1].Source);
+    }
+
+    [Fact]
+    public void Publish_plan_publishes_the_video_when_the_guide_failed()
+    {
+        using var remote = new DocsRemote();
+        var reshoot = """
+            { "state": "pending-approval", "export": "export/export.mp4", "clean": true, "summary": "ok",
+              "privacy": { "scanned": true, "findings": 0, "open": 0, "items": [] },
+              "guide": { "steps": 0, "images": 0, "changed": 0, "redacted": 0, "error": "no frames" } }
+            """;
+        var (folder, entry) = Check(remote, CheckJson(reshoot: reshoot), guide: false);
+
+        var plan = PublishPlanner.Plan(Video(), entry, folder, environment: NoEnvironment);
+
+        Assert.Equal(["docs/videos/export.mp4"], plan.Request!.Files.Select(s => s.Destination));
+        Assert.Contains(plan.Warnings, w => w.Contains("no frames"));
+    }
+
     [Theory]
     [InlineData("unchanged", null, "unchanged in the check")]
     [InlineData("broken", null, "broken in the check")]

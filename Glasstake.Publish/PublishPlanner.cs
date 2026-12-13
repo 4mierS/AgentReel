@@ -43,7 +43,10 @@ public static class PublishPlanner
     /// <summary>
     /// One video's entry in check.json (only what publishing needs).
     /// </summary>
-    public sealed record CheckEntry(string Id, string Status, IReadOnlyList<string> Reasons, string? ReshootState, string? Export, string? Summary, bool PrivacyClean, string? Privacy);
+    /// <param name="Guide">reshoot.guide.path: the guide.md the check wrote, relative to the check folder.</param>
+    /// <param name="GuideError">reshoot.guide.error: the guide could not be written.</param>
+    public sealed record CheckEntry(string Id, string Status, IReadOnlyList<string> Reasons, string? ReshootState, string? Export, string? Summary, bool PrivacyClean, string? Privacy,
+        string? Guide = null, string? GuideError = null);
 
     /// <summary>
     /// The adapter for a video's <c>publish.target</c>.
@@ -102,7 +105,7 @@ public static class PublishPlanner
                     }
                 }
 
-                string? state = null, export = null, summary = null, privacy = null;
+                string? state = null, export = null, summary = null, privacy = null, guide = null, guideError = null;
                 var clean = false;
 
                 if (video.TryGetProperty("reshoot", out var reshoot) && reshoot.ValueKind == JsonValueKind.Object)
@@ -111,9 +114,22 @@ public static class PublishPlanner
                     export = Text(reshoot, "export");
                     summary = Text(reshoot, "summary");
                     (clean, privacy) = Privacy(reshoot);
+
+                    //The guide's own Privacy Shield result (B3): a warning means private data may still be visible.
+                    if (reshoot.TryGetProperty("guide", out var written) && written.ValueKind == JsonValueKind.Object)
+                    {
+                        guide = Text(written, "path");
+                        guideError = Text(written, "error");
+
+                        if (Text(written, "privacyWarning") is { } warning)
+                        {
+                            clean = false;
+                            privacy = $"{privacy} Guide: {warning}";
+                        }
+                    }
                 }
 
-                entries.Add(new CheckEntry(Text(video, "id") ?? "", Text(video, "status") ?? "", reasons, state, export, summary, clean, privacy));
+                entries.Add(new CheckEntry(Text(video, "id") ?? "", Text(video, "status") ?? "", reasons, state, export, summary, clean, privacy, guide, guideError));
             }
 
             return entries;
@@ -169,7 +185,10 @@ public static class PublishPlanner
                   ?? (sources.Any ? null : Existing(check?.Export is { } export && checkFolder != null ? Path.Combine(checkFolder, export) : null)
                                           ?? Existing(folder == null ? null : Path.Combine(folder, video.Id + ".mp4")));
         var gif = Full(sources.Gif) ?? (sources.Any ? null : Existing(folder == null ? null : Path.Combine(folder, video.Id + ".gif")));
-        var guide = Full(sources.Guide) ?? (sources.Any ? null : GuideFolder(folder));
+        var guide = Full(sources.Guide) ?? (sources.Any ? null : CheckGuide(check, checkFolder) ?? GuideFolder(folder));
+
+        if (!sources.Any && check?.GuideError != null)
+            warnings.Add($"The guide was not written by the check ({check.GuideError}); only the video is published.");
 
         if (guide != null && !File.Exists(Path.Combine(guide, GuideFile)))
             return Skip($"'{guide}' has no {GuideFile}.");
@@ -217,6 +236,18 @@ public static class PublishPlanner
             else
                 files.Add(new PublishFile(source, destination));
         }
+    }
+
+    /// <summary>
+    /// The folder of reshoot.guide.path in check.json, when that guide.md exists.
+    /// </summary>
+    private static string? CheckGuide(CheckEntry? check, string? checkFolder)
+    {
+        if (check?.Guide == null || checkFolder == null)
+            return null;
+
+        var file = Path.GetFullPath(Path.Combine(checkFolder, check.Guide));
+        return File.Exists(file) ? Path.GetDirectoryName(file) : null;
     }
 
     /// <summary>

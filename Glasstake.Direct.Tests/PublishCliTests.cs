@@ -48,7 +48,8 @@ public class PublishCliTests : IDisposable
               "videos": [
                 { "id": "export", "status": "changed", "reasons": [ { "source": "structure", "effect": "changed", "kind": "moved", "note": "Export moved", "stepId": "open" } ],
                   "reshoot": { "state": "pending-approval", "export": "export/export.mp4", "clean": true, "summary": "4 of 4 edits carried over",
-                               "privacy": { "scanned": true, "findings": 0, "open": 0, "items": [] } } },
+                               "privacy": { "scanned": true, "findings": 0, "open": 0, "items": [] },
+                               "guide": { "path": "export/guide/guide.md", "steps": 1, "images": 1, "changed": 2, "redacted": 0 } } },
                 { "id": "settings", "status": "unchanged", "reasons": [] }
               ]
             }

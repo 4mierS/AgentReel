@@ -30,6 +30,7 @@ public static class Program
     private const string Usage = """
         glasstake <command> <shot list folder> [options]
         glasstake check [<registry>] [options]
+        glasstake publish [<registry>] [options]   (re-shot videos into the docs repository; see publish --help)
 
         Commands:
           baseline   Play the shot list and store where each element is (and a picture of it) as the baseline, plus a

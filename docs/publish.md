@@ -55,8 +55,10 @@ registry**: a `token`, `secret` or `password` key is refused; the token is read 
 | `changed`, `reshoot.state = pending-approval`, privacy clean | the re-shot files go into a pull request. |
 | privacy findings (medium/high) or not scanned | nothing unless `--accept-privacy` (exit code 2). |
 
-The files come from the check folder: `reshoot.export` (else `<id>/<id>.mp4`), `<id>/<id>.gif`, and the guide in
-`<id>/guide/` (else `<id>/guide.md`). `--file`, `--gif`, `--guide` give them by hand instead (one video only); files
+The files come from the check folder: `reshoot.export` (else `<id>/<id>.mp4`), `<id>/<id>.gif`, and the guide at
+`reshoot.guide.path` (B3 writes `<id>/guide/guide.md`; else `<id>/guide/` or `<id>/guide.md`). A guide with a
+`privacyWarning` counts as not clean (needs `--accept-privacy`); a guide with an `error` is left out with a warning
+and the video is still published. `--file`, `--gif`, `--guide` give them by hand instead (one video only); files
 given by hand were never scanned by Glasstake, so they always need `--accept-privacy`.
 
 ## Idempotent and quiet when nothing changed
