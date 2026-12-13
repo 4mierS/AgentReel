@@ -34,6 +34,7 @@ public static class Program
         glasstake check [<registry>] [options]
         glasstake approve|reject <video>... [options]   (decide on a re-shot version; see approve --help)
         glasstake status [<registry>] [options]          (check results and approvals; see status --help)
+        glasstake connect [--server <exe>]               (register the MCP server with Claude Code and Claude Desktop)
         glasstake publish [<registry>] [options]   (approved videos into the docs repository; see publish --help)
 
         Commands:
@@ -90,6 +91,7 @@ public static class Program
     internal static async Task<int> RunAsync(string[] args)
     {
         if (args.Length >= 1 && args[0].Equals("publish", StringComparison.OrdinalIgnoreCase)) return await PublishCommand.RunAsync(args[1..]);
+        if (args.Length >= 1 && args[0].Equals("connect", StringComparison.OrdinalIgnoreCase)) return ConnectCommand.Run(args[1..]);
         if (args.Length >= 1 && args[0].ToLowerInvariant() is "approve" or "reject" or "status") return ApprovalCommand.Run(args[0].ToLowerInvariant(), args[1..]);
         if (args.Length >= 1 && args[0].Equals("check", StringComparison.OrdinalIgnoreCase))
         {
