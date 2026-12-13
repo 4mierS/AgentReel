@@ -69,10 +69,30 @@ public interface IVideoCheck
 /// <param name="Clean">All steps played and no edit was dropped.</param>
 /// <param name="Summary">The re-shoot summary (which edits moved or were dropped), or the error.</param>
 /// <param name="Privacy">The Privacy Shield scan of the version (null when the re-shoot failed).</param>
-public sealed record PendingVersion(string State, string? Take, string? Version, string? Folder, string? Export, bool Clean, string Summary, PrivacyCheck? Privacy = null)
+/// <param name="Guide">The text guide made from the new take (null when the re-shoot failed).</param>
+public sealed record PendingVersion(string State, string? Take, string? Version, string? Folder, string? Export, bool Clean, string Summary, PrivacyCheck? Privacy = null, PendingGuide? Guide = null)
 {
     public const string Pending = "pending-approval";
     public const string Failed = "failed";
+}
+
+/// <summary>
+/// The text guide (guide.md and one screenshot per step) made again from a re-shot take, next to its video. Like the
+/// video it waits for approval.
+/// </summary>
+/// <param name="Path">guide.md, relative to the check's output folder; null when it could not be written.</param>
+/// <param name="Changed">Files that differ from the guide in that folder before (all of them for a new folder).</param>
+/// <param name="Redacted">Private findings covered in the screenshots.</param>
+/// <param name="PrivacyWarning">Set when the screenshots were not scanned or private data is still visible.</param>
+/// <param name="Error">Why the guide could not be written.</param>
+public sealed record PendingGuide(string? Path, int Steps, int Images, int Changed, int Redacted, string? PrivacyWarning = null, string? Error = null)
+{
+    /// <summary>
+    /// One line for people.
+    /// </summary>
+    public string Describe() => Error != null
+        ? "Guide not written: " + Error
+        : $"{Steps} steps, {Images} screenshots, {Changed} files changed" + (Redacted > 0 ? $", {Redacted} findings covered" : "") + (PrivacyWarning == null ? "." : ". ⚠ " + PrivacyWarning);
 }
 
 /// <summary>
@@ -198,7 +218,7 @@ public sealed record CheckResult(string Registry, DateTime Created, IReadOnlyLis
 
         if (pending.Count > 0)
         {
-            md.Append("\n#### Re-shot, pending approval\n\nNothing was published. Review each version, then approve it.\n\n| Video | Version | Note | Privacy |\n|---|---|---|---|\n");
+            md.Append("\n#### Re-shot, pending approval\n\nNothing was published. Review each version, then approve it.\n\n| Video | Version | Note | Privacy | Guide |\n|---|---|---|---|---|\n");
 
             foreach (var video in pending)
             {
@@ -206,7 +226,8 @@ public sealed record CheckResult(string Registry, DateTime Created, IReadOnlyLis
                 var version = shot.State == PendingVersion.Pending ? $"`{Cell(shot.Version ?? "?")}`" : "re-shoot failed";
                 var note = shot.State == PendingVersion.Pending && shot.Clean ? "All steps played, all edits placed." : FirstLine(shot.Summary);
                 var privacy = shot.Privacy == null ? "–" : (shot.Privacy.Clean ? "✅ " : "⚠ ") + shot.Privacy.Describe();
-                md.Append("| `").Append(Cell(video.Id)).Append("` | ").Append(version).Append(" | ").Append(Cell(note)).Append(" | ").Append(Cell(privacy)).Append(" |\n");
+                var guide = shot.Guide == null ? "–" : (shot.Guide.Path == null ? "" : $"`{Cell(shot.Guide.Path)}`: ") + Cell(shot.Guide.Describe());
+                md.Append("| `").Append(Cell(video.Id)).Append("` | ").Append(version).Append(" | ").Append(Cell(note)).Append(" | ").Append(Cell(privacy)).Append(" | ").Append(guide).Append(" |\n");
             }
 
             var exposed = pending.Where(w => w.Reshoot!.Privacy is { Clean: false }).Select(s => $"`{Cell(s.Id)}`").ToList();

@@ -6,7 +6,9 @@ using Glasstake.Capture;
 using Glasstake.Core;
 using Glasstake.Direct;
 using Glasstake.Direct.Registry;
+using Glasstake.Direct.Visual;
 using Glasstake.Editing;
+using Glasstake.Editing.Guides;
 using Glasstake.Editing.Privacy;
 using Glasstake.Editing.Shots;
 
@@ -15,7 +17,8 @@ namespace Glasstake.Cli;
 /// <summary>
 /// glasstake &lt;command&gt; &lt;shot list folder&gt; [options]: shot lists in CI. The folder holds shotlist.json (and
 /// edits.json, baseline/ once taken), as saved by the MCP server or checked into the app's repository.
-/// glasstake check [&lt;registry&gt;]: the same drift check for every video listed in glasstake.json.
+/// glasstake check [&lt;registry&gt;]: the same drift check (structure and look) for every video listed in glasstake.json.
+/// glasstake guide &lt;shot list folder&gt;: the text guide of the newest take.
 /// Exit codes: 0 fine, 1 error, 2 needs a person (drift that changes the video, missing steps, dropped edits).
 /// </summary>
 public static class Program
@@ -29,24 +32,32 @@ public static class Program
         glasstake check [<registry>] [options]
 
         Commands:
-          baseline   Play the shot list and store where each element is (and a picture of it) as the baseline.
-          drift      Play it against the current build and compare every step with the baseline (drift.json/html/png).
+          baseline   Play the shot list and store where each element is (and a picture of it) as the baseline, plus a
+                     frame of the window per step (baseline/steps/) for the visual compare.
+          drift      Play it against the current build and compare every step with the baseline (drift.json/html/png):
+                     the elements and, when the baseline has step frames, the look (visual.json, visual/).
           film       Play and record it (a take with shots.json).
-          reshoot    Film it again and place the anchored edits (edits.json) on the new take; saves a version for review.
+          reshoot    Film it again and place the anchored edits (edits.json) on the new take; saves a version for review
+                     and writes the text guide of the new take (guide.md and images/).
+          guide      Write the text guide (guide.md, one screenshot per step) of the shot list's newest take.
           check      Check every video in the registry (glasstake.json, default: in the current folder) against the
-                     current build: unchanged, changed or broken. Writes check.json and check.md.
+                     current build: unchanged, changed or broken, by structure and by look (visualThreshold and masks
+                     from the registry). Writes check.json and check.md.
 
         Options:
           --app <exe>          The app to launch (overrides app.path; relative paths are taken from the current folder).
           --args <arguments>   Its command line (overrides app.arguments).
-          --out <folder>       Where reports go (default: <shot list folder>/runs/<time>).
+          --out <folder>       Where reports go (default: <shot list folder>/runs/<time>). guide: where the guide goes
+                               (default: <shot list folder>/guide).
           --export <file>      reshoot/film: also export the result (.gif, .png for APNG, .mp4).
           --fps <n>            film/reshoot: frames per second, 1 to 30 (default 15).
           --step-delay <ms>    Pause after each step (default 300; film/reshoot 700).
           --recordings <dir>   Where takes are stored (default %LOCALAPPDATA%\Glasstake\Recordings).
+          --guide <folder>     reshoot: where the guide goes (default: <out>/guide).
+          --language <en|de>   guide, reshoot, check --reshoot: language of the guide's step texts (captions stay).
           --video <id>         check: only this video (repeat for more).
           --reshoot            check: re-shoot the changed videos; the new versions wait for approval (nothing is
-                               published). Each is exported to <out>/<id>/<id>.mp4.
+                               published). Each is exported to <out>/<id>/<id>.mp4, its guide to <out>/<id>/guide/.
 
         Exit codes: 0 fine, 1 error, 2 needs review (drift, missing steps, dropped edits; check: any video not unchanged).
         """;
@@ -93,6 +104,11 @@ public static class Program
         if (options.Reshoot || options.Videos.Count > 0)
             throw new ArgumentException("--reshoot and --video belong to 'glasstake check'.");
 
+        Culture(options.Language);
+
+        if (options.Guide != null && command != "reshoot")
+            throw new ArgumentException("--guide belongs to 'glasstake reshoot'; 'glasstake guide' takes --out.");
+
         if (options.Recordings != null)
             Environment.SetEnvironmentVariable(RecordingStore.FolderVariable, Path.GetFullPath(options.Recordings));
 
@@ -104,7 +120,8 @@ public static class Program
             "drift" => await DriftAsync(list, folder, options),
             "film" => await FilmAsync(list, folder, options),
             "reshoot" => await ReshootAsync(list, folder, options),
-            _ => throw new ArgumentException($"Unknown command '{args[0]}'. Use baseline, drift, film, reshoot or check.")
+            "guide" => await GuideAsync(list, folder, options),
+            _ => throw new ArgumentException($"Unknown command '{args[0]}'. Use baseline, drift, film, reshoot, guide or check.")
         };
     }
 
@@ -115,7 +132,8 @@ public static class Program
         if (Directory.Exists(crops))
             Directory.Delete(crops, true);
 
-        var run = await new ShotPlayer(new ShotRunOptions { StepDelayMs = options.StepDelayMs ?? 300, CropFolder = crops }).RunAsync(list);
+        //Step frames go to baseline/steps/: what visual drift compares later runs with.
+        var run = await new ShotPlayer(new ShotRunOptions { StepDelayMs = options.StepDelayMs ?? 300, CropFolder = crops, StepFramesFolder = crops }).RunAsync(list);
 
         //What the author wrote (paths included) stays; only the snapshots are new. --app/--args are not saved.
         var saved = ShotList.Load(folder);
@@ -134,7 +152,14 @@ public static class Program
             throw new InvalidOperationException($"\"{list.Name}\" has no baseline yet: run 'glasstake baseline' on the build to compare with.");
 
         var (_, output) = OutFolder(folder, options);
-        var report = await StructuralCheck.RunDriftAsync(list, folder, output, options.StepDelayMs ?? 300);
+        var baseline = Path.Combine(folder, ShotListStore.BaselineFolder);
+
+        //The look is compared only when the baseline has step frames (taken by 'glasstake baseline' since B3).
+        var visual = StepFrames.Exist(baseline) ? (baseline, new VisualOptions()) : ((string, VisualOptions)?)null;
+        var report = await StructuralCheck.RunDriftAsync(list, folder, output, options.StepDelayMs ?? 300, visual: visual);
+
+        if (visual == null)
+            Console.WriteLine("The baseline has no step frames: only the structure was compared. Run 'glasstake baseline' again to compare the look too.");
 
         Console.WriteLine(report.Summary);
 
@@ -185,21 +210,79 @@ public static class Program
         File.WriteAllText(Path.Combine(output, "reshoot.txt"), result.Summary);
 
         await ExportAsync(result.Version, options);
-        Summary($"### Re-shot `{list.Name}`\n\n```\n{result.Summary}\n```");
 
-        var clean = result.Film.Take.Steps.All(a => a.Played) && result.Edits.Dropped.Count == 0;
+        //The guide comes from the raw take (no burned-in captions); the captions are text in it.
+        var guide = await WriteGuideAsync(list, folder, result.Film.Recording, result.Film.Take, options.Guide == null ? Path.Combine(output, GuideFolder) : Path.GetFullPath(options.Guide), options);
+        Print(guide);
+
+        Summary($"### Re-shot `{list.Name}`\n\n```\n{result.Summary}\n```\n\nGuide: {guide.Describe()}");
+
+        var clean = result.Film.Take.Steps.All(a => a.Played) && result.Edits.Dropped.Count == 0 && guide.PrivacyWarning == null && guide.Error == null;
         return clean ? Ok : NeedsReview;
     }
 
+    /// <summary>
+    /// The guide's folder next to a re-shot video (reshoot: in --out; check: in the video's folder).
+    /// </summary>
+    public const string GuideFolder = "guide";
+
+    private static async Task<int> GuideAsync(ShotList list, string folder, Options options)
+    {
+        var latest = Takes.Latest(list.Name) ?? throw new InvalidOperationException($"\"{list.Name}\" was never filmed here: run 'glasstake film' or 'glasstake reshoot' first (and pass the same --recordings).");
+        var output = options.Out == null ? Path.Combine(folder, GuideFolder) : Path.GetFullPath(options.Out);
+
+        Console.WriteLine($"Guide of take '{latest.Recording.Id}'.");
+        var guide = await WriteGuideAsync(list, folder, latest.Recording, latest.Take, output, options);
+        Print(guide);
+        Summary($"### Guide of `{list.Name}`\n\n{guide.Describe()}");
+
+        return guide.Error != null ? Error : guide.PrivacyWarning != null ? NeedsReview : Ok;
+    }
+
+    /// <summary>
+    /// Writes the text guide of a take into <paramref name="output"/> (guide.md, images/). Unchanged files are not
+    /// touched, so a docs repository only sees what the new build changed. Screenshots are scanned for private data and
+    /// medium/high findings covered. A guide that cannot be written is reported, not thrown: the video is still there.
+    /// </summary>
+    internal static async Task<PendingGuide> WriteGuideAsync(ShotList list, string folder, Recording recording, ShotTake take, string output, Options options, string? relativeTo = null)
+    {
+        try
+        {
+            var source = new GuideSource(list, take, recording.Frames, null, ShotEdits.Load(folder), ShotDraft.Load(folder)?.Goal);
+            var result = await GuideExport.ExportAsync(source, output, new GuideOptions(Culture(options.Language)));
+            var path = relativeTo == null ? result.Path : Path.GetRelativePath(relativeTo, result.Path).Replace('\\', '/');
+
+            return new PendingGuide(path, result.Guide.Steps.Count, result.Images.Count, result.Changed.Count, result.Redacted.Count, result.PrivacyWarning);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or NotSupportedException or InvalidDataException or JsonException or ArgumentException)
+        {
+            return new PendingGuide(null, 0, 0, 0, 0, null, ex.Message);
+        }
+    }
+
+    internal static CultureInfo? Culture(string? language) => (language ?? "en").Trim().ToLowerInvariant() switch
+    {
+        "" or "en" => null,
+        "de" => CultureInfo.GetCultureInfo("de"),
+        _ => throw new ArgumentException("--language must be en or de.")
+    };
+
+    private static void Print(PendingGuide guide) =>
+        Console.WriteLine(guide.Path == null ? guide.Describe() : $"Guide: {guide.Path} ({guide.Describe()})");
+
     private static async Task<int> CheckAsync(string? path, Options options)
     {
-        if (options.Export != null)
-            throw new ArgumentException("check exports each re-shot version itself (<out>/<id>/<id>.mp4); --export is for film and reshoot.");
+        if (options.Export != null || options.Guide != null)
+            throw new ArgumentException("check writes each re-shot version and its guide itself (<out>/<id>/<id>.mp4, <out>/<id>/guide/); --export and --guide are for reshoot.");
+
+        //Fails early on a bad --language rather than after the re-shoots.
+        Culture(options.Language);
 
         var registry = VideoRegistry.Load(path ?? Directory.GetCurrentDirectory());
         var output = CheckFolder(registry, options);
 
-        var check = new RegistryCheck([new StructuralCheck(stepDelayMs: options.StepDelayMs ?? 300)])
+        //The structural run saves a frame per step; the visual check compares them with baseline/steps/.
+        var check = new RegistryCheck([new StructuralCheck(stepDelayMs: options.StepDelayMs ?? 300), new VisualCheck()])
         {
             Prepare = options.Apply,
             Starting = video => Console.WriteLine($"Checking '{video.Id}'…")
@@ -231,6 +314,9 @@ public static class Program
 
             if (video.Reshoot?.Privacy is { } privacy)
                 Console.WriteLine("    Privacy: " + privacy.Describe());
+
+            if (video.Reshoot?.Guide is { } guide)
+                Console.WriteLine($"    Guide: {(guide.Path == null ? "" : Path.Combine(output, guide.Path) + " – ")}{guide.Describe()}");
         }
 
         Console.WriteLine($"Result: {Path.Combine(output, CheckResult.MarkdownFile)}");
@@ -276,8 +362,9 @@ public static class Program
 
                 var clean = shot.Film.Take.Steps.All(a => a.Played) && shot.Edits.Dropped.Count == 0;
                 var privacy = await ScanPrivacyAsync(shot.Version);
+                var guide = await WriteGuideAsync(list, folder, shot.Film.Recording, shot.Film.Take, Path.Combine(videoOut, GuideFolder), options, output);
                 pending = new PendingVersion(PendingVersion.Pending, shot.Film.Recording.Id, shot.Version.Id, shot.Version.Folder,
-                    Path.GetRelativePath(output, export).Replace('\\', '/'), clean, shot.Summary, privacy);
+                    Path.GetRelativePath(output, export).Replace('\\', '/'), clean, shot.Summary, privacy, guide);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -392,6 +479,16 @@ public static class Program
 internal sealed record Options(string? App, string? Arguments, string? Out, string? Export, int? Fps, int? StepDelayMs, string? Recordings)
 {
     /// <summary>
+    /// reshoot: the guide's folder.
+    /// </summary>
+    public string? Guide { get; init; }
+
+    /// <summary>
+    /// The guide's language (en, de).
+    /// </summary>
+    public string? Language { get; init; }
+
+    /// <summary>
     /// check: re-shoot the changed videos.
     /// </summary>
     public bool Reshoot { get; init; }
@@ -425,6 +522,8 @@ internal sealed record Options(string? App, string? Arguments, string? Out, stri
                 "--step-delay" => options with { StepDelayMs = Number(args[i], value, 0, 5000) },
                 "--recordings" => options with { Recordings = value },
                 "--video" => options with { Videos = [.. options.Videos, value] },
+                "--guide" => options with { Guide = value },
+                "--language" => options with { Language = value },
                 _ => throw new ArgumentException($"Unknown option '{args[i]}'.")
             };
 

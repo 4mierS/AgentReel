@@ -1,0 +1,23 @@
+{
+  // The release demo (.github/workflows/reshoot.yml): two published videos of the WPF sample app, checked against
+  // its next release (--v2). export-png still plays but looks different (Export moved, Customer is now Client):
+  // changed, so it is re-shot with its guide. invoice-export clicks Refresh, which v2 removed: broken.
+  "version": 1,
+  "videos": [
+    {
+      "id": "export-png",
+      "title": "Save an invoice as PNG",
+      "shotList": "../shotlists/export-png",
+      "appVersion": "1.0.0",
+      "publish": { "target": "docs-repo", "path": "docs/videos/export-png.mp4" },
+      "visualThreshold": 3
+    },
+    {
+      "id": "invoice-export",
+      "title": "Export an invoice as PNG",
+      "shotList": "../shotlists/invoice-export",
+      "appVersion": "1.0.0",
+      "publish": { "target": "docs-repo", "path": "docs/videos/invoice-export.mp4" }
+    }
+  ]
+}
