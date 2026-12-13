@@ -77,8 +77,8 @@ public sealed class GuideExportTests : IDisposable
         var result = await GuideExport.ExportAsync(Source(Frames()), output, privacy: Clean());
         var markdown = File.ReadAllText(Path.Combine(output, "guide.md"));
 
-        //Pause without a caption is left out; close and the missing step stay, without pictures.
-        Assert.Equal(["open", "customer", "export", "refresh", "close"], result.Guide.Steps.Select(s => s.StepId));
+        //Pause and close without a caption are left out; the missing step stays, without a picture.
+        Assert.Equal(["open", "customer", "export", "refresh"], result.Guide.Steps.Select(s => s.StepId));
         Assert.Equal(["images/01-open.png", "images/02-customer.png", "images/03-export.png"], result.Images);
         Assert.Equal(3, Directory.GetFiles(Path.Combine(output, "images")).Length);
 
@@ -91,7 +91,7 @@ public sealed class GuideExportTests : IDisposable
         Assert.Contains("<!-- no screenshot: the step did not play in this take (failed) -->", markdown);
         Assert.DoesNotContain("2026", markdown);
         Assert.DoesNotContain("\r", markdown);
-        Assert.EndsWith(" -->\n\n## 5. Close the app\n", markdown);
+        Assert.EndsWith("<!-- no screenshot: the step did not play in this take (failed) -->\n", markdown);
         Assert.Null(result.PrivacyWarning);
     }
 
