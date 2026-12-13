@@ -10,13 +10,36 @@ public static class RecordingStore
     /// </summary>
     public const string FolderVariable = "GLASSTAKE_RECORDINGS";
 
+    private static readonly AsyncLocal<string?> Scoped = new();
+
     /// <summary>
-    /// GLASSTAKE_RECORDINGS (or the old AGENTREEL_RECORDINGS), else the folder from the settings, else <c>%LOCALAPPDATA%\Glasstake\Recordings</c>.
+    /// Uses <paramref name="folder"/> as <see cref="Root"/> for the current async flow (the calling code and everything
+    /// it awaits or starts), until the result is disposed. Other flows keep theirs: tests that run in parallel each see
+    /// only their own recordings, while <see cref="FolderVariable"/> is shared by the whole process.
+    /// </summary>
+    public static IDisposable Use(string folder)
+    {
+        var previous = Scoped.Value;
+        Scoped.Value = Path.GetFullPath(folder);
+        return new Restore(() => Scoped.Value = previous);
+    }
+
+    private sealed class Restore(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
+    }
+
+    /// <summary>
+    /// The folder of <see cref="Use"/> in this async flow, else GLASSTAKE_RECORDINGS (or the old AGENTREEL_RECORDINGS),
+    /// else the folder from the settings, else <c>%LOCALAPPDATA%\Glasstake\Recordings</c>.
     /// </summary>
     public static string Root
     {
         get
         {
+            if (Scoped.Value is { } scoped)
+                return scoped;
+
             var configured = DataFolders.Variable(FolderVariable);
 
             if (string.IsNullOrWhiteSpace(configured))

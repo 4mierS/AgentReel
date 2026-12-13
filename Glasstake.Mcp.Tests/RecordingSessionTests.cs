@@ -9,13 +9,17 @@ using Xunit;
 namespace Glasstake.Mcp.Tests;
 
 /// <summary>
-/// Records into the test recording folder (see <see cref="TestFolders"/>), like the server does, and deletes what it creates.
+/// Records like the server does, and deletes what it creates. Every test uses a recording store of its own
+/// (<see cref="TestFolders.OwnStore"/>): "the latest recording" would otherwise be one another test class made at the
+/// same time (it once was StyleTests' "Style …" recording).
 /// </summary>
 public sealed class RecordingSessionTests
 {
     [Fact]
     public async Task A_recording_is_in_use_only_while_it_records()
     {
+        using var store = TestFolders.OwnStore();
+
         var session = new RecordingSession(new FakeCapture(), NullLogger<RecordingSession>.Instance);
         var target = new CaptureTarget(CaptureTargetKind.Window, IntPtr.Zero, "Fake", new Int32Rect(0, 0, 10, 10));
 
@@ -40,6 +44,8 @@ public sealed class RecordingSessionTests
     [Fact]
     public async Task The_running_recording_is_live_only_until_it_stops()
     {
+        using var store = TestFolders.OwnStore();
+
         var session = new RecordingSession(new FakeCapture(), NullLogger<RecordingSession>.Instance);
         var target = new CaptureTarget(CaptureTargetKind.Window, IntPtr.Zero, "Fake", new Int32Rect(0, 0, 10, 10));
 
@@ -69,11 +75,45 @@ public sealed class RecordingSessionTests
         }
     }
 
+    [Fact]
+    public async Task A_recording_of_a_test_running_in_parallel_is_not_the_latest()
+    {
+        using var store = TestFolders.OwnStore();
+        var session = new RecordingSession(new FakeCapture(), NullLogger<RecordingSession>.Instance);
+        var target = new CaptureTarget(CaptureTargetKind.Window, IntPtr.Zero, "Fake", new Int32Rect(0, 0, 10, 10));
+
+        var active = await session.StartAsync(new CaptureOptions(target), TimeSpan.FromMinutes(1));
+        await session.StopAsync();
+
+        //Another test class records at the same time, in its own flow and store (like StyleTests).
+        var (other, otherStore) = await Task.Run(async () =>
+        {
+            var scope = TestFolders.OwnStore();
+            var studio = new FakeCapture();
+            var project = await ProjectRecording.StopAsync(studio, await ProjectRecording.StartAsync(studio, new CaptureOptions(target)));
+            return (project, scope);
+        });
+
+        try
+        {
+            Assert.True(Directory.Exists(other.Folder));
+            Assert.NotEqual(Path.GetDirectoryName(other.Folder), Path.GetDirectoryName(active.Project.Folder));
+            Assert.Equal(active.Id, session.LatestId);
+        }
+        finally
+        {
+            otherStore.Dispose();
+            await session.DeleteAsync(active.Id);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task A_rejected_edit_is_deleted_only_if_the_user_chose_so(bool delete)
     {
+        using var store = TestFolders.OwnStore();
+
         var session = new RecordingSession(new FakeCapture(), NullLogger<RecordingSession>.Instance);
         var target = new CaptureTarget(CaptureTargetKind.Window, IntPtr.Zero, "Fake", new Int32Rect(0, 0, 10, 10));
 
@@ -100,6 +140,8 @@ public sealed class RecordingSessionTests
     [Fact]
     public async Task A_recording_made_outside_the_server_is_the_latest()
     {
+        using var store = TestFolders.OwnStore();
+
         var session = new RecordingSession(new FakeCapture(), NullLogger<RecordingSession>.Instance);
         var target = new CaptureTarget(CaptureTargetKind.Window, IntPtr.Zero, "Fake", new Int32Rect(0, 0, 10, 10));
 
@@ -128,6 +170,8 @@ public sealed class RecordingSessionTests
     [Fact]
     public void A_recording_round_trips_through_its_file()
     {
+        using var store = TestFolders.OwnStore();
+
         var folder = Path.Combine(TestFolders.Recordings, "round trip " + Guid.NewGuid().ToString("N")[..6]);
         Directory.CreateDirectory(folder);
 
