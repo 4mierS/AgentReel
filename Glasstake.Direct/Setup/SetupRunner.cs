@@ -138,6 +138,10 @@ public static class SetupRunner
             try
             {
                 process.Kill(true);
+
+                //Kill only starts the termination; wait, so the stopped command no longer holds the shot list folder
+                //(its working directory) when the next step or the caller uses it.
+                process.WaitForExit(5000);
             }
             catch (InvalidOperationException)
             {
