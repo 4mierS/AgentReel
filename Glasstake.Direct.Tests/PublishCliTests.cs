@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using Glasstake.Cli;
+using Glasstake.Direct.Registry;
 using Xunit;
 
 namespace Glasstake.Direct.Tests;
@@ -60,9 +61,27 @@ public class PublishCliTests : IDisposable
         File.WriteAllText(Path.Combine(Out, "export", "guide", "images", "01-open.png"), "png bytes");
     }
 
+    /// <summary>
+    /// The approval state check --reshoot would have written for this check folder: export waits for approval.
+    /// </summary>
+    private string Pending()
+    {
+        var entry = new ApprovalEntry("export", ApprovalState.Pending, Out, DateTime.Now, "take", "take edit 1", null, Path.Combine(Out, "export", "export.mp4"),
+            Path.Combine(Out, "export", "guide", "guide.md"), ["open moved: Export moved"], 12, 3, true, true, "No private data found.", ApprovalMode.Always, null,
+            new ApprovalReview(null, null, null));
+        var path = Path.Combine(Docs, ApprovalFile.FileName);
+        new ApprovalFile { Videos = [entry] }.Save(path);
+        return path;
+    }
+
+    private async Task Approve() => Assert.Equal(Program.Ok, await Program.RunAsync(["approve", "export", "--registry", Docs, "--by", "test"]));
+
     [Fact]
     public async Task Publish_command_pushes_the_re_shot_video_once()
     {
+        var state = Pending();
+        await Approve();
+
         var first = await Program.RunAsync(["publish", Docs, "--check", Out]);
         var ahead = Git(Bare, "rev-list", "--count", "main..glasstake/export");
         var second = await Program.RunAsync(["publish", Docs, "--check", Out]);
@@ -80,11 +99,75 @@ public class PublishCliTests : IDisposable
 
         using var outcomes = JsonDocument.Parse(File.ReadAllText(Path.Combine(Out, "publish.json")));
         Assert.Equal(2, outcomes.RootElement.GetArrayLength());
+
+        //The approval state knows it went out.
+        var entry = ApprovalFile.Load(state)["export"]!;
+        Assert.Equal(ApprovalState.Published, entry.State);
+        Assert.Equal("glasstake/export", entry.Publish!.Branch);
+    }
+
+    [Fact]
+    public async Task Publish_command_publishes_nothing_that_waits_for_approval_or_was_rejected()
+    {
+        //No state at all: the check's pending version still waits for a decision.
+        Assert.Equal(Program.NeedsReview, await Program.RunAsync(["publish", Docs, "--check", Out]));
+        Assert.NotEqual(0, TryGit(Bare, "rev-parse", "--verify", "--quiet", "refs/heads/glasstake/export").Code);
+
+        //Pending: waits.
+        var state = Pending();
+        Assert.Equal(Program.NeedsReview, await Program.RunAsync(["publish", Docs, "--check", Out]));
+        Assert.NotEqual(0, TryGit(Bare, "rev-parse", "--verify", "--quiet", "refs/heads/glasstake/export").Code);
+
+        //Rejected: never, and nobody has to act any more.
+        Assert.Equal(Program.Ok, await Program.RunAsync(["reject", "export", "--registry", Docs, "--note", "blurry"]));
+        Assert.Equal(Program.Ok, await Program.RunAsync(["publish", Docs, "--check", Out]));
+        Assert.NotEqual(0, TryGit(Bare, "rev-parse", "--verify", "--quiet", "refs/heads/glasstake/export").Code);
+        Assert.Equal(ApprovalState.Rejected, ApprovalFile.Load(state)["export"]!.State);
+    }
+
+    [Fact]
+    public async Task Publish_command_proposes_a_pending_version_as_a_draft_and_keeps_it_pending()
+    {
+        var state = Pending();
+
+        //Not on GitHub, so the branch is pushed and no pull request opened; the version still needs a person.
+        Assert.Equal(Program.NeedsReview, await Program.RunAsync(["publish", Docs, "--pending", "draft"]));
+        Assert.Equal("mp4 bytes", Git(Bare, "show", "glasstake/export:docs/videos/export.mp4"));
+
+        var entry = ApprovalFile.Load(state)["export"]!;
+        Assert.Equal(ApprovalState.Pending, entry.State);
+        Assert.True(entry.Publish!.Proposal);
+        Assert.Equal("glasstake/export", entry.Publish.Branch);
+
+        //The draft flag only goes to pending versions.
+        var draft = PublishCommand.Draft(PublishCommand.ToPublish(VideoRegistry.Load(Docs).Videos[0]));
+        Assert.True(draft.Settings!["draft"].GetBoolean());
+        Assert.Equal("docs/guides/export", draft.Settings["guide"].GetString());
+    }
+
+    [Fact]
+    public async Task Publish_command_takes_an_approved_version_from_its_own_check_run()
+    {
+        Pending();
+        await Approve();
+
+        //Another check run given by hand: the approved version is not from there.
+        var other = Path.Combine(_root, "other");
+        Directory.CreateDirectory(other);
+        File.Copy(Path.Combine(Out, "check.json"), Path.Combine(other, "check.json"));
+        Assert.Equal(Program.NeedsReview, await Program.RunAsync(["publish", Docs, "--check", other, "--video", "export"]));
+
+        //Without --check it uses the approved version's run, even with no run in glasstake-runs.
+        Assert.Equal(Program.Ok, await Program.RunAsync(["publish", Docs, "--video", "export"]));
+        Assert.Equal("mp4 bytes", Git(Bare, "show", "glasstake/export:docs/videos/export.mp4"));
     }
 
     [Fact]
     public async Task Publish_command_dry_run_and_errors()
     {
+        Pending();
+        await Approve();
+
         Assert.Equal(Program.Ok, await Program.RunAsync(["publish", "--help"]));
         Assert.Equal(Program.Ok, await Program.RunAsync(["publish", Docs, "--check", Out, "--dry-run", "--video", "export"]));
         Assert.NotEqual(0, TryGit(Bare, "rev-parse", "--verify", "--quiet", "refs/heads/glasstake/export").Code);

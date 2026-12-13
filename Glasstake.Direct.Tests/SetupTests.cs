@@ -459,8 +459,18 @@ public class SetupTests
         }
         finally
         {
-            if (Directory.Exists(folder))
-                Directory.Delete(folder, true);
+            //The stopped ping (a grandchild) may keep the folder as its working directory for a moment after the kill.
+            for (var attempt = 0; Directory.Exists(folder); attempt++)
+            {
+                try
+                {
+                    Directory.Delete(folder, true);
+                }
+                catch (IOException) when (attempt < 20)
+                {
+                    await Task.Delay(250);
+                }
+            }
         }
     }
 }

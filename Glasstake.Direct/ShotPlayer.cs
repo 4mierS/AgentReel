@@ -247,7 +247,7 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
                         if (uia == null)
                             throw new InvalidOperationException("The app is not running: the shot list neither launches it nor finds its window.");
 
-                        result = await PlayAsync(uia, Resolve(step, secrets), start, watch, token);
+                        result = await PlayAsync(uia, Resolve(step, secrets), start, watch, token, secret: Secrets.HasReference(step.Text));
                     }
 
                     if (step.Expect != null && result.Status == StepStatus.Done)
@@ -372,7 +372,9 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
     }
 
     /// <param name="setup">A setup step: no crop (it is not part of the video or its baseline).</param>
-    private async Task<StepResult> PlayAsync(Uia uia, ShotStep step, long start, Stopwatch watch, CancellationToken token, bool setup = false)
+    /// <param name="secret">The step's text came from a secret reference: a filmed step types it only into a password
+    /// field (checked on the live element, after the shot list's own check of the locator).</param>
+    private async Task<StepResult> PlayAsync(Uia uia, ShotStep step, long start, Stopwatch watch, CancellationToken token, bool setup = false, bool secret = false)
     {
         switch (step.Action)
         {
@@ -420,6 +422,9 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
                 uia.DoubleClick(live);
                 break;
             case ShotAction.Type:
+                if (secret && !setup && SecretRules.CannotType(live.Element.Current.IsPassword, $"{live.Info.ControlType} \"{live.Info.Name}\"") is { } refused)
+                    throw new InvalidOperationException(refused);
+
                 uia.Type(live, step.Text!);
                 break;
             case ShotAction.Keys:

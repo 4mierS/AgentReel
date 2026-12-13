@@ -102,3 +102,103 @@ public sealed partial class Secrets(Func<string, string?>? lookup = null)
 /// It is an <see cref="InvalidOperationException"/>, so the player reports it like any other failed step.
 /// </summary>
 public sealed class SetupException(string message) : InvalidOperationException(message);
+
+/// <summary>
+/// Where a shot list may use secret references (Amir's rule, 2026-12-13): <c>${env:NAME}</c> only in the setup (setup
+/// commands, and the text a setup step types or sends) and in the text a filmed <c>type</c> step types into a password
+/// field, which shows dots instead of the value. Anywhere else the value would end up in the video, a caption, a guide
+/// or a window title, or the reference would never be resolved, so the shot list is refused when it is loaded.
+/// <para>A password field is recognized from its locator here (automation id, name or class name such as
+/// <c>PasswordBox</c>); the player checks again on the live element (UI Automation's IsPassword) before it types.</para>
+/// </summary>
+public static class SecretRules
+{
+    /// <summary>
+    /// Words in a locator that mark a password field. Narrower than the setup's list (token, API key, PIN fields are
+    /// often plain text boxes that would show the value on screen).
+    /// </summary>
+    private static readonly HashSet<string> PasswordWords = new(StringComparer.OrdinalIgnoreCase) { "password", "passwort", "kennwort", "passphrase", "passcode", "pwd" };
+
+    /// <summary>
+    /// True when the locator names a password field (by automation id, name or class name, or the same of its
+    /// baseline snapshot).
+    /// </summary>
+    public static bool IsPasswordField(Locator? target)
+    {
+        if (target == null)
+            return false;
+
+        var texts = new[] { target.AutomationId, target.Name, target.ClassName, target.Snapshot?.AutomationId, target.Snapshot?.Name, target.Snapshot?.ClassName };
+        return texts.SelectMany(SetupRules.Words).Any(PasswordWords.Contains);
+    }
+
+    /// <summary>
+    /// Every place in the list that uses a secret reference where it is not allowed, as "where: why" texts. Empty when
+    /// the list follows the rule.
+    /// </summary>
+    public static IReadOnlyList<string> Refused(ShotList list)
+    {
+        var refused = new List<string>();
+
+        void Field(string where, string? text)
+        {
+            if (Secrets.HasReference(text))
+                refused.Add(where);
+        }
+
+        Field("name", list.Name);
+        Field("description", list.Description);
+        Field("app.path", list.App.Path);
+        Field("app.arguments", list.App.Arguments);
+        Field("app.windowTitle", list.App.WindowTitle);
+
+        foreach (var step in list.Steps)
+        {
+            Fields($"step '{step.Id}'", step);
+
+            if (Secrets.HasReference(step.Text) && !(step.Action == ShotAction.Type && IsPasswordField(step.Target)))
+                refused.Add($"step '{step.Id}' text (a filmed step may type a secret only into a password field" +
+                            (step.Action == ShotAction.Type ? "; its target does not look like one" : $"; this is a {step.Action.ToString().ToLowerInvariant()} step") + ")");
+        }
+
+        //Setup steps are not filmed: their text may use secrets, nothing else of them is resolved.
+        foreach (var step in list.Setup?.Steps ?? [])
+            Fields($"setup step '{step.Id}'", step);
+
+        return refused;
+
+        void Fields(string at, ShotStep step)
+        {
+            Field($"{at} caption", step.Caption);
+            Locate($"{at} target", step.Target);
+            Locate($"{at} expect.appears", step.Expect?.Appears);
+            Field($"{at} expect.windowTitle", step.Expect?.WindowTitle);
+        }
+
+        void Locate(string at, Locator? target)
+        {
+            if (target != null && new[] { target.AutomationId, target.Name, target.ControlType, target.ClassName, target.Window }.Any(Secrets.HasReference))
+                refused.Add(at);
+        }
+    }
+
+    /// <summary>
+    /// The error for a list that breaks the rule, or null.
+    /// </summary>
+    public static string? Problem(ShotList list)
+    {
+        var refused = Refused(list);
+
+        return refused.Count == 0
+            ? null
+            : $"Secrets (${{env:NAME}}) are only allowed in \"setup\" (commands and the text of setup steps) and in the text a filmed \"type\" step types into a password field. Refused: {string.Join("; ", refused)}. " +
+              "Move the sign-in into the setup, or type the secret into the password field only.";
+    }
+
+    /// <summary>
+    /// The player's last check before typing a secret into a filmed step's element: null when it may, else why not.
+    /// </summary>
+    public static string? CannotType(bool isPasswordField, string element) => isPasswordField
+        ? null
+        : $"Refused to type a secret into {element}: it is not a password field, so the video would show the value. Type secrets in \"setup\" steps, or only into password fields.";
+}
