@@ -1,0 +1,11 @@
+# Normalize line endings in the repository; check out with the platform's endings.
+* text=auto
+
+# Shell scripts keep LF everywhere (they run in Git Bash and on Linux)
+*.sh text eol=lf
+
+# Binary files
+*.png binary
+*.gif binary
+*.mp4 binary
+*.ico binary

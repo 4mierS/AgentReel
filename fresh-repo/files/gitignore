@@ -1,0 +1,18 @@
+# Build output
+bin/
+obj/
+/artifacts/
+/packages/
+
+# IDE
+/.vs/
+*.user
+*.DotSettings.user
+
+# Local tools and logs
+/log.txt
+node_modules/
+
+# Per-machine approval state and agent settings (never committed)
+glasstake.state.json
+.claude/
