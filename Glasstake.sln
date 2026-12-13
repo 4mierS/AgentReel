@@ -39,6 +39,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Glasstake.Mcp", "Glasstake.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Glasstake.Studio", "Glasstake.Studio\Glasstake.Studio.csproj", "{37209BD2-EABC-4E63-9A74-3F87DE1C9BF7}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Glasstake.Publish", "Glasstake.Publish\Glasstake.Publish.csproj", "{9A5FB5AD-343D-4515-813A-E90F930ED138}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Glasstake.Publish.Tests", "Glasstake.Publish.Tests\Glasstake.Publish.Tests.csproj", "{8BDDDC1C-4CDE-43A4-A789-9594D55F2FD2}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -101,6 +105,14 @@ Global
 		{37209BD2-EABC-4E63-9A74-3F87DE1C9BF7}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{37209BD2-EABC-4E63-9A74-3F87DE1C9BF7}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{37209BD2-EABC-4E63-9A74-3F87DE1C9BF7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9A5FB5AD-343D-4515-813A-E90F930ED138}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9A5FB5AD-343D-4515-813A-E90F930ED138}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9A5FB5AD-343D-4515-813A-E90F930ED138}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9A5FB5AD-343D-4515-813A-E90F930ED138}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8BDDDC1C-4CDE-43A4-A789-9594D55F2FD2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8BDDDC1C-4CDE-43A4-A789-9594D55F2FD2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8BDDDC1C-4CDE-43A4-A789-9594D55F2FD2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8BDDDC1C-4CDE-43A4-A789-9594D55F2FD2}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

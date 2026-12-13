@@ -34,3 +34,7 @@ jobs:
       # Starts the sample app and drives it through UI Automation (windows-latest has an interactive desktop).
       - name: Test shot lists
         run: dotnet test Glasstake.Direct.Tests/Glasstake.Direct.Tests.csproj -c Release --no-build --verbosity normal
+
+      # Publishing to a docs repository: local bare git repositories and a fake pull request API (no network).
+      - name: Test publish
+        run: dotnet test Glasstake.Publish.Tests/Glasstake.Publish.Tests.csproj -c Release --no-build --verbosity normal
