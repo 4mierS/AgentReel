@@ -18,6 +18,11 @@ name: Dogfood
 #   7-Zip (LGPL-2.1+)     https://github.com/ip7z/7zip/releases                             installer unpacked with the runner's 7-Zip, settings in HKCU
 
 on:
+  # TEMPORARY (D2 iteration): a workflow that is not on the default branch cannot be dispatched, so pushes to the D2
+  # branch run it. Removed before the pull request is ready.
+  push:
+    branches: [claude/d2-dogfood]
+    paths: [".github/workflows/dogfood.yml", "samples/dogfood/**", "Glasstake.Direct/**", "Glasstake.Cli/**"]
   workflow_dispatch:
     inputs:
       apps:
