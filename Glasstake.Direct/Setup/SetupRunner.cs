@@ -138,6 +138,10 @@ public static class SetupRunner
             try
             {
                 process.Kill(true);
+
+                //Killing is asynchronous: wait until it is gone, so its files and working folder are free for the
+                //next command (a child of it may still need a moment; Kill(true) has signalled it too).
+                process.WaitForExit(5000);
             }
             catch (InvalidOperationException)
             {
