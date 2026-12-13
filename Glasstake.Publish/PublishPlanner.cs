@@ -45,8 +45,10 @@ public static class PublishPlanner
     /// </summary>
     /// <param name="Guide">reshoot.guide.path: the guide.md the check wrote, relative to the check folder.</param>
     /// <param name="GuideError">reshoot.guide.error: the guide could not be written.</param>
+    /// <param name="AppVersion">appVersion: the version of the build that was checked (and re-shot).</param>
+    /// <param name="PublishedVersion">publishedVersion: the registry's appVersion, the version of the published take.</param>
     public sealed record CheckEntry(string Id, string Status, IReadOnlyList<string> Reasons, string? ReshootState, string? Export, string? Summary, bool PrivacyClean, string? Privacy,
-        string? Guide = null, string? GuideError = null);
+        string? Guide = null, string? GuideError = null, string? AppVersion = null, string? PublishedVersion = null);
 
     /// <summary>
     /// The adapter for a video's <c>publish.target</c>.
@@ -91,7 +93,22 @@ public static class PublishPlanner
             {
                 var reasons = new List<string>();
 
-                if (video.TryGetProperty("reasons", out var list) && list.ValueKind == JsonValueKind.Array)
+                //"changes" (Q1): equal findings on several steps as one line. Older check.json files only have "reasons".
+                if (video.TryGetProperty("changes", out var changes) && changes.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var change in changes.EnumerateArray())
+                    {
+                        if (Text(change, "effect") == "unchanged")
+                            continue;
+
+                        var steps = change.TryGetProperty("steps", out var ids) && ids.ValueKind == JsonValueKind.Array
+                            ? ids.EnumerateArray().Select(e => e.GetString()).OfType<string>().ToList()
+                            : [];
+
+                        reasons.Add($"{Text(change, "kind") ?? "changed"}{Steps(steps)}: {Text(change, "note")}");
+                    }
+                }
+                else if (video.TryGetProperty("reasons", out var list) && list.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var reason in list.EnumerateArray())
                     {
@@ -129,7 +146,8 @@ public static class PublishPlanner
                     }
                 }
 
-                entries.Add(new CheckEntry(Text(video, "id") ?? "", Text(video, "status") ?? "", reasons, state, export, summary, clean, privacy, guide, guideError));
+                entries.Add(new CheckEntry(Text(video, "id") ?? "", Text(video, "status") ?? "", reasons, state, export, summary, clean, privacy, guide, guideError,
+                    Text(video, "appVersion"), Text(video, "publishedVersion")));
             }
 
             return entries;
@@ -224,7 +242,10 @@ public static class PublishPlanner
             changes.AddRange(check.Summary.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(s => "Re-shoot: " + s));
 
         environment ??= Environment.GetEnvironmentVariable;
-        var notes = new PublishNotes(changes, privacy, privacyClean, video.AppVersion, RunUrl(environment), Build(environment));
+        //The take shows the checked build: its version when the check knew it, else the registry's (by hand: the registry's).
+        var appVersion = (sources.Any ? null : check?.AppVersion) ?? video.AppVersion;
+        var previous = !sources.Any && check?.AppVersion != null ? check.PublishedVersion ?? video.AppVersion : null;
+        var notes = new PublishNotes(changes, privacy, privacyClean, appVersion, RunUrl(environment), Build(environment), previous == appVersion ? null : previous);
         return new PublishPlan(video.Id, new PublishRequest(video.Id, video.Title, files, owned, notes, dryRun), null, warnings);
 
         void Place(string? source, string? destination, string what, string key)
@@ -292,6 +313,16 @@ public static class PublishPlanner
         var build = new[] { "GLASSTAKE_BUILD", "GITHUB_SHA" }.Select(environment).FirstOrDefault(f => !string.IsNullOrWhiteSpace(f));
         return build?.Split('\n')[0].Trim();
     }
+
+    /// <summary>
+    /// " (step a)", " (steps a, b and c)", or nothing.
+    /// </summary>
+    internal static string Steps(IReadOnlyList<string> steps) => steps.Count switch
+    {
+        0 => "",
+        1 => $" (step {steps[0]})",
+        _ => $" (steps {string.Join(", ", steps.Take(steps.Count - 1))} and {steps[^1]})"
+    };
 
     private static string? Text(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

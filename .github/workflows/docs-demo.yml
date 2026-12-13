@@ -58,7 +58,7 @@ jobs:
       - name: Check against v2 and re-shoot
         shell: pwsh
         run: |
-          & $env:CLI check $env:REGISTRY --app $env:APP --args --v2 --out "$env:OUT\check" --reshoot --state $env:STATE
+          & $env:CLI check $env:REGISTRY --app $env:APP --args --v2 --out "$env:OUT\check" --reshoot --state $env:STATE --app-version 1.1.0
           if ($LASTEXITCODE -ne 2) { throw "expected exit code 2 (changed and broken videos), got $LASTEXITCODE" }
           $check = Get-Content "$env:OUT\check\check.json" -Raw | ConvertFrom-Json
           foreach ($video in $check.videos) { Write-Host "$($video.id): $($video.status) / $($video.reshoot.state)" }

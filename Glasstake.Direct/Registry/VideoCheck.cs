@@ -27,7 +27,69 @@ public enum VideoStatus
 /// <param name="Kind">Short machine-readable kind: <c>moved</c>, <c>changed</c>, <c>missing</c>, <c>failed</c>, <c>not-played</c>, <c>no-baseline</c>, <c>error</c>, …</param>
 /// <param name="Note">What happened, in words.</param>
 /// <param name="StepId">The step it is about, if any.</param>
-public sealed record CheckReason(string Source, VideoStatus Effect, string Kind, string Note, string? StepId = null);
+/// <param name="Areas">The changed areas in window pixels (visual reasons): reasons of several steps with the same
+/// areas are one change (<see cref="ReasonGroup"/>).</param>
+public sealed record CheckReason(string Source, VideoStatus Effect, string Kind, string Note, string? StepId = null, IReadOnlyList<Box>? Areas = null);
+
+/// <summary>
+/// One change as people read it: the reasons of several steps that found the same thing (the same changed areas, the
+/// same note) together. A new toolbar changes the look of every step that shows the main window; that is one change,
+/// not one per step. check.json keeps every step's reason in <c>reasons</c> and lists these as <c>changes</c>.
+/// </summary>
+/// <param name="Steps">The steps it was found on, in the order of the reasons (empty for a video-wide reason).</param>
+/// <param name="Note">The note of the first reason; equal reasons say the same about each step.</param>
+public sealed record ReasonGroup(string Source, VideoStatus Effect, string Kind, string Note, IReadOnlyList<string> Steps, IReadOnlyList<Box>? Areas = null)
+{
+    /// <summary>
+    /// Groups reasons that differ only in their step: the same source, effect and kind, and the same changed areas
+    /// (visual reasons) or the same note (all others). Order: by the first reason of each group.
+    /// </summary>
+    public static IReadOnlyList<ReasonGroup> Of(IEnumerable<CheckReason> reasons)
+    {
+        var groups = new List<(string Key, CheckReason First, List<string> Steps)>();
+
+        foreach (var reason in reasons)
+        {
+            var key = Key(reason);
+            var index = groups.FindIndex(f => f.Key == key);
+
+            if (index < 0)
+                groups.Add((key, reason, reason.StepId == null ? [] : [reason.StepId]));
+            else if (reason.StepId != null && !groups[index].Steps.Contains(reason.StepId, StringComparer.Ordinal))
+                groups[index].Steps.Add(reason.StepId);
+        }
+
+        return groups.Select(s => new ReasonGroup(s.First.Source, s.First.Effect, s.First.Kind, s.First.Note, s.Steps, s.First.Areas)).ToList();
+    }
+
+    private static string Key(CheckReason reason)
+    {
+        var what = reason.Areas is { Count: > 0 } areas
+            ? "areas:" + string.Join(";", areas.Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.X},{s.Y},{s.Width},{s.Height}")))
+            : "note:" + reason.Note;
+
+        //Reasons without a step are never merged with step reasons: "the app did not start" is not a step's finding.
+        return $"{reason.Source}\u0001{reason.Effect}\u0001{reason.Kind}\u0001{(reason.StepId == null ? "video" : "step")}\u0001{what}";
+    }
+
+    /// <summary>
+    /// One line for people: "steps `open`, `save` and `saved`: looks-different: Looks different in …".
+    /// </summary>
+    /// <param name="code">Wrap step ids in backticks (Markdown).</param>
+    public string Describe(bool code = true)
+    {
+        string Id(string id) => code ? $"`{id}`" : id;
+
+        var steps = Steps.Count switch
+        {
+            0 => "",
+            1 => $"step {Id(Steps[0])}: ",
+            _ => $"steps {string.Join(", ", Steps.Take(Steps.Count - 1).Select(Id))} and {Id(Steps[^1])}: "
+        };
+
+        return $"{steps}{Kind}: {Note}";
+    }
+}
 
 /// <summary>
 /// Everything a check needs to know about the video it looks at.
@@ -120,6 +182,8 @@ public sealed record PrivacyCheck(bool Scanned, int Findings, int Open, IReadOnl
 /// <param name="Reports">Report file per check source, relative to the check's output folder.</param>
 /// <param name="BlockRelease">From the registry: whether this video asked to block the release.</param>
 /// <param name="Reshoot">The re-shot version, with <c>--reshoot</c> and only for changed videos.</param>
+/// <param name="AppVersion">The version of the build that was checked (<see cref="AppVersions"/>), null when unknown.</param>
+/// <param name="PublishedVersion">The registry's <c>appVersion</c>: the version the published take shows.</param>
 public sealed record VideoResult(
     string Id,
     string? Title,
@@ -128,7 +192,9 @@ public sealed record VideoResult(
     IReadOnlyDictionary<string, string> Reports,
     IReadOnlyList<string> Warnings,
     bool BlockRelease = false,
-    PendingVersion? Reshoot = null)
+    PendingVersion? Reshoot = null,
+    string? AppVersion = null,
+    string? PublishedVersion = null)
 {
     [JsonIgnore]
     public string DisplayName => string.IsNullOrWhiteSpace(Title) ? Id : Title;
@@ -137,6 +203,23 @@ public sealed record VideoResult(
     /// A person should look, and the video asked to hold the release meanwhile.
     /// </summary>
     public bool BlocksRelease => BlockRelease && Status != VideoStatus.Unchanged;
+
+    /// <summary>
+    /// The reasons that matter (not unchanged), worst first, with equal findings on several steps as one change.
+    /// <see cref="Reasons"/> keeps every step's own reason.
+    /// </summary>
+    public IReadOnlyList<ReasonGroup> Changes => ReasonGroup.Of(Reasons.Where(w => w.Effect != VideoStatus.Unchanged).OrderByDescending(o => o.Effect));
+
+    /// <summary>
+    /// "1.0.0 → 1.1.0", or whichever of the two is known; null when neither is.
+    /// </summary>
+    [JsonIgnore]
+    public string? VersionChange => AppVersion switch
+    {
+        null => PublishedVersion,
+        _ when PublishedVersion == null || PublishedVersion == AppVersion => AppVersion,
+        _ => $"{PublishedVersion} → {AppVersion}"
+    };
 }
 
 /// <summary>
@@ -196,12 +279,18 @@ public sealed record CheckResult(string Registry, DateTime Created, IReadOnlyLis
         if (BlocksRelease)
             md.Append(" **A video that blocks the release needs a person.**");
 
-        md.Append("\n\n| Video | Result | Why |\n|---|---|---|\n");
+        var versions = Videos.Any(a => a.VersionChange != null);
+        md.Append(versions ? "\n\n| Video | App version | Result | Why |\n|---|---|---|---|\n" : "\n\n| Video | Result | Why |\n|---|---|---|\n");
 
         foreach (var video in Videos)
         {
             var name = video.Title == null ? $"`{Cell(video.Id)}`" : $"{Cell(video.Title)} (`{Cell(video.Id)}`)";
-            md.Append("| ").Append(name).Append(" | ").Append(Badge(video.Status)).Append(video.BlocksRelease ? " (blocks release)" : "").Append(" | ").Append(Why(video)).Append(" |\n");
+            md.Append("| ").Append(name).Append(" | ");
+
+            if (versions)
+                md.Append(Cell(video.VersionChange ?? "–")).Append(" | ");
+
+            md.Append(Badge(video.Status)).Append(video.BlocksRelease ? " (blocks release)" : "").Append(" | ").Append(Why(video)).Append(" |\n");
         }
 
         var reshoot = ToReshoot;
@@ -252,12 +341,12 @@ public sealed record CheckResult(string Registry, DateTime Created, IReadOnlyLis
 
     private static string Why(VideoResult video)
     {
-        var reasons = video.Reasons.Where(w => w.Effect != VideoStatus.Unchanged).OrderByDescending(o => o.Effect).ToList();
+        var reasons = video.Changes;
 
         if (reasons.Count == 0)
             return "–";
 
-        var shown = reasons.Take(ReasonsShown).Select(s => Cell((s.StepId == null ? "" : $"`{s.StepId}` ") + $"{s.Kind}: {s.Note}"));
+        var shown = reasons.Take(ReasonsShown).Select(s => Cell(s.Describe()));
         var text = string.Join("<br>", shown);
 
         return reasons.Count > ReasonsShown ? text + string.Create(CultureInfo.InvariantCulture, $"<br>… and {reasons.Count - ReasonsShown} more") : text;

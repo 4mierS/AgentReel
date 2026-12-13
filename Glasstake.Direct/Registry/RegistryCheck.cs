@@ -15,6 +15,12 @@ public sealed class RegistryCheck(IReadOnlyList<IVideoCheck> checks)
     public Func<ShotList, ShotList>? Prepare { get; init; }
 
     /// <summary>
+    /// The version of the build a video's shot list plays (its prepared app); default <see cref="AppVersions.Of"/>.
+    /// Shown next to the registry's <c>appVersion</c> (the published take's) as "1.0.0 → 1.1.0".
+    /// </summary>
+    public Func<ShotList, string?>? Version { get; init; }
+
+    /// <summary>
     /// Called before each video is checked (progress output).
     /// </summary>
     public Action<RegisteredVideo>? Starting { get; init; }
@@ -53,7 +59,9 @@ public sealed class RegistryCheck(IReadOnlyList<IVideoCheck> checks)
         var reports = new Dictionary<string, string>(StringComparer.Ordinal);
         var warnings = new List<string>();
 
-        VideoResult Result() => new(video.Id, video.Title, CheckResult.Classify(reasons), reasons, reports, warnings, video.BlockRelease);
+        string? version = null;
+
+        VideoResult Result() => new(video.Id, video.Title, CheckResult.Classify(reasons), reasons, reports, warnings, video.BlockRelease, null, version, video.AppVersion);
 
         var folder = registry.ShotListFolder(video);
         var baseline = registry.BaselineFolder(video);
@@ -75,6 +83,7 @@ public sealed class RegistryCheck(IReadOnlyList<IVideoCheck> checks)
             return Result();
         }
 
+        version = VersionOf(list);
         var videoOut = Path.Combine(output, video.Id);
         Directory.CreateDirectory(videoOut);
         var context = new VideoCheckContext(registry, video, list, folder, baseline, videoOut);
@@ -99,6 +108,18 @@ public sealed class RegistryCheck(IReadOnlyList<IVideoCheck> checks)
         }
 
         return Result();
+    }
+
+    private string? VersionOf(ShotList list)
+    {
+        try
+        {
+            return (Version ?? (l => AppVersions.Of(l)))(list);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

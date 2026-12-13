@@ -38,11 +38,18 @@ public sealed record PublishRequest(string VideoId, string Title, IReadOnlyList<
 /// <param name="Privacy">The Privacy Shield result in one line; null when unknown.</param>
 /// <param name="PrivacyClean">False when private data may still be visible or the video was not scanned.</param>
 /// <param name="AppVersion">The app version the new take shows.</param>
+/// <param name="PreviousAppVersion">The version the published take showed, when it differs (shown as "1.0.0 → 1.1.0").</param>
 /// <param name="RunUrl">The CI run that made the take (reports, artifacts).</param>
 /// <param name="Build">The build the take was made from (GLASSTAKE_BUILD, else GITHUB_SHA). A new take of a build whose
 /// take already waits for approval is not committed again: re-filming gives new bytes (capture timing, the desktop
 /// behind the window's frame) but shows the same thing. Null = compare bytes only.</param>
-public sealed record PublishNotes(IReadOnlyList<string> Changes, string? Privacy, bool PrivacyClean, string? AppVersion = null, string? RunUrl = null, string? Build = null);
+public sealed record PublishNotes(IReadOnlyList<string> Changes, string? Privacy, bool PrivacyClean, string? AppVersion = null, string? RunUrl = null, string? Build = null, string? PreviousAppVersion = null)
+{
+    /// <summary>
+    /// "1.0.0 → 1.1.0" when the published take showed another version, else the version; null when unknown.
+    /// </summary>
+    public string? VersionText => AppVersion == null ? null : PreviousAppVersion != null && PreviousAppVersion != AppVersion ? $"{PreviousAppVersion} → {AppVersion}" : AppVersion;
+}
 
 public enum PublishState
 {

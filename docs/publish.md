@@ -83,8 +83,11 @@ request by hand (state `pushed`).
 
 ## The pull request
 
-Title `Glasstake: update "<title>"`. The body lists:
-- what changed: the check's reasons (`moved (step open): …`) and the re-shoot summary (which edits carried over);
+Title `Glasstake: update "<title>"`. The first line names the app version: the checked build's (`appVersion` in
+check.json) as "1.0.0 → 1.1.0" next to the registry's `appVersion` when they differ; by hand, the registry's. The body
+lists:
+- what changed: the check's grouped changes (`moved (step export): …`, `looks-different (steps open, save and saved): …`;
+  older check.json files without `changes` give one line per reason) and the re-shoot summary (which edits carried over);
 - every file with its change (added, changed, removed) and links to **before** (the base commit) and **after** (the
   branch commit), plus a link to the new guide;
 - the Privacy Shield result (✅ clean, ⚠️ findings accepted or not scanned);
