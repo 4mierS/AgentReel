@@ -62,10 +62,12 @@ public static class PublishBody
         if (!notes.PrivacyClean)
             text.Append("\nThe person who published this accepted the privacy result. Look at every frame before merging.\n");
 
+        var build = notes.Build != null ? $" from build `{Escape(notes.Build)}`" : "";
+
         if (notes.RunUrl != null)
-            text.Append($"\n<sub>Made by Glasstake in [this run]({notes.RunUrl}) (check report and re-shoot artifacts).</sub>\n");
+            text.Append($"\n<sub>Made by Glasstake{build} in [this run]({notes.RunUrl}) (check report and re-shoot artifacts).</sub>\n");
         else
-            text.Append("\n<sub>Made by Glasstake.</sub>\n");
+            text.Append($"\n<sub>Made by Glasstake{build}.</sub>\n");
 
         return text.ToString();
     }

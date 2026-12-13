@@ -191,6 +191,19 @@ public class PublishPlannerTests
     }
 
     [Fact]
+    public void Publish_plan_takes_the_build_from_the_environment()
+    {
+        using var remote = new DocsRemote();
+        var (folder, entry) = Check(remote, CheckJson(reshoot: CleanReshoot));
+        var actions = new Dictionary<string, string> { ["GITHUB_SHA"] = "0123456789abcdef0123456789abcdef01234567" };
+        var own = new Dictionary<string, string>(actions) { ["GLASSTAKE_BUILD"] = " 2.0.0-rc1 \nsecond line" };
+
+        Assert.Equal("0123456789abcdef0123456789abcdef01234567", PublishPlanner.Plan(Video(), entry, folder, environment: actions.GetValueOrDefault).Request!.Notes.Build);
+        Assert.Equal("2.0.0-rc1", PublishPlanner.Plan(Video(), entry, folder, environment: own.GetValueOrDefault).Request!.Notes.Build);
+        Assert.Null(PublishPlanner.Plan(Video(), entry, folder, environment: NoEnvironment).Request!.Notes.Build);
+    }
+
+    [Fact]
     public async Task Publish_from_a_check_end_to_end_then_nothing_on_the_second_run()
     {
         using var remote = new DocsRemote();

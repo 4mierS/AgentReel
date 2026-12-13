@@ -14,7 +14,7 @@ public class PublishDocsRepoTests
         DocsRepoSettings.Parse("docs/videos/export.mp4", JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
             "{ \"guide\": \"docs/guides/export\", \"gif\": \"docs/videos/export.gif\", \"github\": \"" + Repo + "\"" + (extra ?? "") + " }"));
 
-    private static PublishRequest Request(DocsRemote remote, string video = "new video", string? guide = "# Export\n\n![](images/01-open.png)\n", string[]? images = null, bool dryRun = false)
+    private static PublishRequest Request(DocsRemote remote, string video = "new video", string? guide = "# Export\n\n![](images/01-open.png)\n", string[]? images = null, bool dryRun = false, string? build = null)
     {
         var files = new List<PublishFile> { new(remote.Write("export.mp4", video), "docs/videos/export.mp4") };
 
@@ -26,7 +26,7 @@ public class PublishDocsRepoTests
                 files.Add(new PublishFile(remote.Write("guide/images/" + image, "png " + image), "docs/guides/export/images/" + image));
         }
 
-        var notes = new PublishNotes(["moved (step open): Export moved to the File menu", "Re-shoot: 3 of 4 edits carried over"], "No private data found.", true, "2.0.0", "https://github.com/acme/app/actions/runs/7");
+        var notes = new PublishNotes(["moved (step open): Export moved to the File menu", "Re-shoot: 3 of 4 edits carried over"], "No private data found.", true, "2.0.0", "https://github.com/acme/app/actions/runs/7", build);
         return new PublishRequest("export", "Export an invoice", files, ["docs/guides/export/images"], notes, dryRun);
     }
 
@@ -108,6 +108,91 @@ public class PublishDocsRepoTests
         Assert.Single(api.Updates);
         Assert.Equal(2, remote.CommitsAhead("glasstake/export"));
         Assert.Equal("newer video", remote.OnRemote("glasstake/export", "docs/videos/export.mp4"));
+    }
+
+    [Fact]
+    public async Task Publish_again_from_the_same_build_keeps_the_pending_take()
+    {
+        using var remote = new DocsRemote();
+        var api = new FakePullRequests();
+        var target = new DocsRepoTarget(Settings(), remote.Checkout, api, NoEnvironment);
+
+        var first = await target.PublishAsync(Request(remote, build: "abc123"));
+
+        //A re-run films again: same build, new bytes (capture timing), same guide text.
+        var second = await target.PublishAsync(Request(remote, video: "refilmed video", build: "abc123"));
+
+        Assert.Equal(PublishState.Opened, first.State);
+        Assert.Equal(PublishState.Unchanged, second.State);
+        Assert.Contains("build abc123", second.Message);
+        Assert.Equal(first.Commit, second.Commit);
+        Assert.Equal(first.PullRequestNumber, second.PullRequestNumber);
+        Assert.Equal(first.Changed, second.Changed);
+        Assert.Single(api.Creates);
+        Assert.Empty(api.Updates);
+        Assert.Equal(1, remote.CommitsAhead("glasstake/export"));
+        Assert.Equal("new video", remote.OnRemote("glasstake/export", "docs/videos/export.mp4"));
+        Assert.Contains("Glasstake-Build: abc123", DocsRemote.Git(remote.Bare, "log", "-1", "--format=%B", "glasstake/export"));
+        Assert.Contains("from build `abc123`", api.Creates[0].Body);
+
+        var dry = await target.PublishAsync(Request(remote, video: "refilmed again", build: "abc123", dryRun: true));
+        Assert.Equal(PublishState.DryRun, dry.State);
+        Assert.Contains("would keep it", dry.Message);
+    }
+
+    [Fact]
+    public async Task Publish_from_a_new_build_replaces_the_pending_take()
+    {
+        using var remote = new DocsRemote();
+        var api = new FakePullRequests();
+        var target = new DocsRepoTarget(Settings(), remote.Checkout, api, NoEnvironment);
+
+        await target.PublishAsync(Request(remote, build: "abc123"));
+        var result = await target.PublishAsync(Request(remote, video: "newer video", build: "def456"));
+
+        Assert.Equal(PublishState.Updated, result.State);
+        Assert.Single(api.Creates);
+        Assert.Equal(2, remote.CommitsAhead("glasstake/export"));
+        Assert.Equal("newer video", remote.OnRemote("glasstake/export", "docs/videos/export.mp4"));
+        Assert.Contains("Glasstake-Build: def456", DocsRemote.Git(remote.Bare, "log", "-1", "--format=%B", "glasstake/export"));
+    }
+
+    [Fact]
+    public async Task Publish_from_the_same_build_opens_the_pull_request_a_failed_run_did_not()
+    {
+        using var remote = new DocsRemote();
+
+        //The first run pushed the branch but could not open the pull request (no token / not allowed).
+        var pushed = await new DocsRepoTarget(Settings(), remote.Checkout, null, NoEnvironment).PublishAsync(Request(remote, build: "abc123"));
+        Assert.Equal(PublishState.Pushed, pushed.State);
+
+        var api = new FakePullRequests();
+        var result = await new DocsRepoTarget(Settings(), remote.Checkout, api, NoEnvironment).PublishAsync(Request(remote, video: "refilmed video", build: "abc123"));
+
+        Assert.Equal(PublishState.Opened, result.State);
+        Assert.Equal(pushed.Commit, result.Commit);
+        Assert.Equal(1, remote.CommitsAhead("glasstake/export"));
+        Assert.Equal("new video", remote.OnRemote("glasstake/export", "docs/videos/export.mp4"));
+        Assert.Contains($"blob/{pushed.Commit}/docs/videos/export.mp4", Assert.Single(api.Creates).Body);
+    }
+
+    [Fact]
+    public async Task Publish_from_the_same_build_after_the_merge_does_nothing()
+    {
+        using var remote = new DocsRemote();
+        var api = new FakePullRequests();
+        var target = new DocsRepoTarget(Settings(), remote.Checkout, api, NoEnvironment);
+        await target.PublishAsync(Request(remote, build: "abc123"));
+
+        DocsRemote.Git(remote.Checkout, "pull", "--quiet", "origin", "glasstake/export");
+        DocsRemote.Git(remote.Checkout, "push", "--quiet", "origin", "main");
+        api.Open.Clear();
+
+        var result = await target.PublishAsync(Request(remote, video: "refilmed video", build: "abc123"));
+
+        Assert.Equal(PublishState.Unchanged, result.State);
+        Assert.Single(api.Creates);
+        Assert.Equal("new video", remote.OnRemote("main", "docs/videos/export.mp4"));
     }
 
     [Fact]
