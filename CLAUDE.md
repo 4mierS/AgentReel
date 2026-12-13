@@ -142,7 +142,10 @@ hotkey were never tested by Amir.
 
 ## Next – START HERE
 
-0. Read `docs/handoff-2026-12-13.md` first: product review with Amir, agreed order (dogfooding, package A editor
+0. Work is split across parallel cloud sessions coordinated by an orchestrator: read `docs/agents.md` (rules,
+   decisions of 2026-12-13: package B and the text guide first, always approve, publish into the customer's docs
+   repo) and `docs/worklist.md` (tasks, owned files, shared formats). Progress goes to `docs/progress/<task>.md`.
+   Background: `docs/handoff-2026-12-13.md`: product review with Amir, agreed order (dogfooding, package A editor
    control, package B release pipeline, package C publishing, installer) and the open decisions to ask him.
 1. Fresh repo with a clean history, own LICENSE, NOTICE only for third-party libraries (WPF UI, Vortice, …);
    README rewritten (today's README/NOTICE still describe the fork).
