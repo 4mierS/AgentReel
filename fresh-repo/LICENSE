@@ -1,0 +1,59 @@
+DRAFT - FOR ATTORNEY REVIEW - NOT IN FORCE
+==========================================
+This text is a draft prepared for review by an attorney. It does not take effect until it has been reviewed,
+approved by the copyright holder and committed as LICENSE in the new Glasstake repository. Until then the license
+of the existing repository (LICENSE.txt) applies to that repository.
+Remove this block (down to and including the line of "=" below) once the text is final.
+==========================================
+
+Glasstake
+Copyright (c) 2026 Amir. All rights reserved.
+
+PROPRIETARY AND CONFIDENTIAL
+
+This repository and everything in it, including source code, object code, build scripts, installers, shot lists,
+sample applications, documentation, images and other files (together, the "Software"), are the property of the
+copyright holder named above and are protected by copyright and other laws.
+
+1. No license is granted. Except as set out in a separate written agreement signed by the copyright holder, or in
+   the end-user license agreement that comes with an official Glasstake release (for the use of that release only),
+   no right or license of any kind is granted, whether by implication, estoppel or otherwise.
+
+2. Without such an agreement you may not copy, modify, merge, publish, distribute, sublicense, sell, rent, lease,
+   lend, host as a service, or create derivative works of the Software, in whole or in part, nor reverse engineer,
+   decompile or disassemble it except to the extent that applicable law expressly permits this despite this
+   limitation.
+
+3. Access to this repository (for example as a collaborator, contractor or reviewer) is given for the stated purpose
+   only. It does not grant any right to use the Software for any other purpose and may be withdrawn at any time.
+   The Software is confidential information of the copyright holder.
+
+4. Third-party components. The Software uses third-party components that are licensed under their own terms, listed
+   in THIRD-PARTY-NOTICES.md. Those terms apply to those components; nothing in this notice limits rights granted
+   by those licenses.
+
+5. Contributions. Any contribution submitted to this repository is accepted only under a separate written agreement
+   with the copyright holder (for example a contributor or employment agreement that assigns or licenses the
+   contribution to the copyright holder).
+
+6. No warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+   LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. TO THE EXTENT
+   PERMITTED BY LAW, IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY
+   ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+"Glasstake" is used as a working name; no trademark rights are claimed or granted by this notice.
+
+Contact: [TODO: contact address for licensing requests, chosen by Amir]
+
+---------------------------------------------------------------------------------------------------------------
+Notes for the attorney (remove before use):
+- Copyright holder taken from Directory.Build.props ("Copyright (c) 2026 Amir", Authors "Amir"). Confirm the legal
+  name of the holder (natural person or a company to be founded) and the jurisdiction / governing law, which this
+  draft leaves out on purpose.
+- Section 4 must stay compatible with the MIT and Apache-2.0 licenses of the bundled libraries
+  (THIRD-PARTY-NOTICES.md).
+- Section 5: the code so far was written by Amir with AI coding assistants. Please advise on any statement needed
+  about AI-assisted authorship.
+- The fresh repository will contain no code of the earlier Ms-PL licensed fork (see MIGRATION.md, "Clean-room
+  evidence"). Please confirm that no attribution to that project is needed in the fresh repository.
+- The "Glasstake" name is pending trademark clearance; adjust the last paragraph as advised.
