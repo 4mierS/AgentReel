@@ -18,22 +18,27 @@ Ranked work for agent sessions. Only the orchestrator edits this file. Status: `
 - **Check result** = `check.json` + `check.md` (job summary): per video `unchanged` | `changed` | `broken` with the
   reasons (structural drift items, visual drift per step), and a list of videos to re-shoot.
 
-## Wave 1 (running)
+## Wave 1 (done, 2026-12-13)
 
 | Id | Task | Owns | Status |
 |---|---|---|---|
-| B1 | Video registry (`glasstake.json`) and `glasstake check` (structural drift for every registered video, summary JSON + Markdown, exit code 0 / 2). Re-shoot the changed ones with `--reshoot`. | `Glasstake.Direct/Registry/`, `Glasstake.Cli/` (all CLI changes in wave 1), `Glasstake.Direct.Tests/Registry*`, `samples/glasstake.json` | claimed (session_01P6FiUWy5JZVWW5K1nU85et) |
-| B2 | Visual drift: per-step frames (shared format above), per-step compare against the baseline with threshold and ignore masks; a new icon or color counts as `changed` even when all locators match. Library + MCP parameter on `check_drift`; CLI wiring is B3. | `Glasstake.Direct/Visual/`, `Glasstake.Direct.Tests/Visual*`, `check_drift` in `Glasstake.Mcp` | claimed (session_01P6FiUTjHk7pv5MZU1WRpaL) |
-| D1 | Text guide export: Markdown how-to with one screenshot per step (step text in plain words, captions from `edits.json`, optional highlight of the step's element), from a shot list and a filmed take; regenerated on every re-shoot. MCP tool `export_guide` (new file `Glasstake.Mcp/GuideTools.cs`); CLI wiring is B3. | `Glasstake.Editing/Guides/`, `Glasstake.Mcp/GuideTools.cs`, tests in `Glasstake.Mcp.Tests/Guide*` | claimed (session_01P6FiUX3CLWydUhHP7CHkMB) |
+| B1 | Video registry (`glasstake.json`) and `glasstake check` (structural drift for every registered video, summary JSON + Markdown, exit code 0 / 2). Re-shoot the changed ones with `--reshoot`. | `Glasstake.Direct/Registry/`, `Glasstake.Cli/` (all CLI changes in wave 1), `Glasstake.Direct.Tests/Registry*`, `samples/glasstake.json` | done (#2) |
+| B2 | Visual drift: per-step frames (shared format above), per-step compare against the baseline with threshold and ignore masks; a new icon or color counts as `changed` even when all locators match. Library + MCP parameter on `check_drift`; CLI wiring is B3. | `Glasstake.Direct/Visual/`, `Glasstake.Direct.Tests/Visual*`, `check_drift` in `Glasstake.Mcp` | done (#3) |
+| D1 | Text guide export: Markdown how-to with one screenshot per step (step text in plain words, captions from `edits.json`, optional highlight of the step's element), from a shot list and a filmed take; regenerated on every re-shoot. MCP tool `export_guide` (new file `Glasstake.Mcp/GuideTools.cs`); CLI wiring is B3. | `Glasstake.Editing/Guides/`, `Glasstake.Mcp/GuideTools.cs`, tests in `Glasstake.Mcp.Tests/Guide*` | done (#1) |
 
-## Wave 2 (after wave 1 is merged)
+## Wave 2 (running)
+
+| Id | Task | Owns | Status |
+|---|---|---|---|
+| B3 | Wire B2 and D1 into the CLI: `glasstake check` uses visual drift (`IVideoCheck` from B1, per-video threshold and masks from the registry); `baseline` also stores `baseline/steps/`; `reshoot` and `check --reshoot` regenerate the guide next to the MP4; new `glasstake guide <shot list folder>`. Extend `.github/workflows/reshoot.yml` into a full demo on the WPF sample: registry → check (v1 vs `--v2`) → reshoot → guide, artifacts uploaded. This is the first end-to-end run of B1/B2/D1 on a real desktop. | `Glasstake.Cli/Program.cs`, `Glasstake.Direct/Registry/`, `.github/workflows/reshoot.yml`, `samples/` | open |
+| C1 | Publish to a docs repository: after approval, copy MP4/GIF and the guide into a configured folder of a git checkout, commit on a new branch and open a pull request (the PR is the approval step; GitHub first via `gh`/REST, token from the pipeline). Skip when nothing changed (`GuideResult.Changed` empty, same video bytes). Small adapter interface (`IPublishTarget`) for later targets. MCP tool `publish`, CLI `glasstake publish` in its own file. | `Glasstake.Publish/` (new project) or `Glasstake.Direct/Publish/`, `Glasstake.Mcp/PublishTools.cs`, `Glasstake.Cli/PublishCommand.cs` (+ one dispatch line in `Program.cs`), tests `Publish*`, `docs/publish.md` | open |
+| B5 | Reproducible app state: a `setup` part in the shot list (commands or steps run before step 1: reset data, sign in a test account; secrets only from environment variables, never in the shot list) and resizing/moving the app window to the baseline size before playing, so visual drift works on runners with another resolution. | `Glasstake.Direct/ShotList.cs` (setup and window size fields), `Glasstake.Direct/ShotPlayer.cs`, `Glasstake.Direct/Setup/`, tests `Setup*` | open |
+
+## Later
 
 | Id | Task |
 |---|---|
-| B3 | Wire B2 and D1 into the CLI: `glasstake check` uses visual drift; `reshoot` also regenerates the guide; `glasstake guide`. Extend `.github/workflows/reshoot.yml` into a full check → reshoot → guide demo on the WPF sample. |
-| C1 | Publish to a docs repository: after approval, write MP4/GIF/guide into a configured folder of a git repository and open a pull request (the PR is the approval step). Adapter interface kept small for later targets. |
 | B4 | Approval state: new takes are `pending approval` in the registry with a link to review; approved → C1. GitHub Action wrapper (`glasstake/check`), never blocks the release unless `blockRelease`. |
-| B5 | Reproducible app state: a setup part in the shot list (reset data, test account, secrets from the pipeline) and resizing the app window to the baseline size. |
 | A1 | Background and frame (color/gradient, padding, rounded corners, shadow) per shot list; export presets (YouTube, help center, email, GIF for docs). |
 
 ## Needs Amir on Windows (not for cloud sessions)
