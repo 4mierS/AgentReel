@@ -1,0 +1,11 @@
+{
+  // D2 dogfooding (.github/workflows/dogfood.yml): 7-Zip File Manager (installer from its GitHub releases, extracted and
+  // checksum-pinned by the workflow, never committed). The workflow passes the exe and the folder with --app/--args.
+  "version": 1,
+  "app": { "path": "7zFM.exe", "arguments": "files" },
+  "videos": [
+    { "id": "7zip-create-folder", "title": "Create a folder", "shotList": "create-folder", "appVersion": "24.08" },
+    { "id": "7zip-grid-lines", "title": "Show grid lines in the file list", "shotList": "options", "appVersion": "24.08" },
+    { "id": "7zip-benchmark", "title": "Run the benchmark", "shotList": "benchmark", "appVersion": "24.08" }
+  ]
+}

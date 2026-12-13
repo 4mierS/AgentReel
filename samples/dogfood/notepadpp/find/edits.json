@@ -1,0 +1,10 @@
+{
+  "edits": [
+    { "id": "search-caption", "kind": "caption", "at": { "stepId": "search" }, "text": "Open the Search menu" },
+    { "id": "find-caption", "kind": "caption", "at": { "stepId": "find" }, "text": "Click Find…" },
+    { "id": "what-caption", "kind": "caption", "at": { "stepId": "what" }, "text": "Type the word to look for" },
+    { "id": "next-caption", "kind": "caption", "at": { "stepId": "next" }, "text": "Click Find Next" },
+    { "id": "close-caption", "kind": "caption", "at": { "stepId": "close" }, "text": "The word is selected in the text" },
+    { "id": "find-highlight", "kind": "highlight", "at": { "stepId": "find" }, "followElement": true }
+  ]
+}

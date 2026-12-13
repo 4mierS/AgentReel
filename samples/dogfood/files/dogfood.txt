@@ -1,0 +1,5 @@
+Glasstake dogfooding notes
+This is one very long line that does not fit into the window, so turning on word wrap visibly breaks it into several lines at the edge of the editor instead of running off to the right where nobody can read it without scrolling sideways.
+Invoice 2026-001: Acme Corp, 3 items, total 120.00
+Invoice 2026-002: Globex, 1 item, total 45.50
+Invoice 2026-003: Initech, 7 items, total 980.00
