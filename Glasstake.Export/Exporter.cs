@@ -42,6 +42,12 @@ public static class Exporter
 
         var reader = new FrameReader(request.Width, request.Height);
         var pixels = new uint[request.Width * request.Height];
+        var (width, height) = request.OutputSize;
+
+        if (width < 1 || height < 1)
+            throw new ArgumentException("The painted frames must have a positive size.", nameof(request));
+
+        var painted = request.Painter == null ? pixels : new uint[width * height];
         Stream? stream = null;
 
         try
@@ -52,7 +58,7 @@ public static class Exporter
             {
                 //Media Foundation opens the file itself.
                 File.Delete(request.OutputPath);
-                writer = new Mp4Writer(request.OutputPath, request.Width, request.Height, request.Mp4);
+                writer = new Mp4Writer(request.OutputPath, width, height, request.Mp4);
             }
             else
             {
@@ -60,8 +66,8 @@ public static class Exporter
 
                 writer = request.Format switch
                 {
-                    ExportFormat.Gif => new GifWriter(stream, request.Width, request.Height, request.Gif),
-                    ExportFormat.Apng => new ApngWriter(stream, request.Width, request.Height, request.Apng),
+                    ExportFormat.Gif => new GifWriter(stream, width, height, request.Gif),
+                    ExportFormat.Apng => new ApngWriter(stream, width, height, request.Apng),
                     _ => throw new NotSupportedException($"Format {request.Format} is not supported.")
                 };
             }
@@ -74,7 +80,8 @@ public static class Exporter
 
                     var frame = request.Frames[i];
                     reader.Read(frame.Path, pixels);
-                    writer.Add(pixels, frame.DelayMs);
+                    request.Painter?.Paint(pixels, request.Width, request.Height, painted);
+                    writer.Add(painted, frame.DelayMs);
                     progress?.Report(new ExportProgress(i + 1, request.Frames.Count));
                 }
 

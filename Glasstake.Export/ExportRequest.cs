@@ -18,6 +18,16 @@ public enum ExportFormat
 /// </summary>
 public sealed record ExportRequest(IReadOnlyList<ExportFrame> Frames, int Width, int Height, ExportFormat Format, string OutputPath)
 {
+    /// <summary>
+    /// Paints every frame before it is encoded (a look, a smaller size); the file has the painter's output size.
+    /// </summary>
+    public IFramePainter? Painter { get; init; }
+
+    /// <summary>
+    /// The size of the exported file's frames.
+    /// </summary>
+    public (int Width, int Height) OutputSize => Painter?.OutputSize(Width, Height) ?? (Width, Height);
+
     public GifOptions Gif { get; init; } = new();
 
     public ApngOptions Apng { get; init; } = new();

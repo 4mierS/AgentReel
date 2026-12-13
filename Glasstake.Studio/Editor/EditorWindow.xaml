@@ -179,7 +179,15 @@
                         <ui:Button x:Name="RedoButton" Width="36" Height="36" Padding="0" Appearance="Transparent" Click="Redo_Click" ToolTip="{x:Static l:Strings.EditorRedoTip}" IsEnabled="False">
                             <ui:SymbolIcon Symbol="ArrowRedo24" FontSize="18"/>
                         </ui:Button>
-                        <ui:Button x:Name="ExportButton" Height="36" Margin="12,0,0,0" Appearance="Secondary" Click="Export_Click" ToolTip="{x:Static l:Strings.EditorExportTip}" IsEnabled="False">
+                        <!--What the export is for (A1): format, size, frame rate and quality.-->
+                        <ComboBox x:Name="ExportPresetBox" Height="36" MinWidth="190" Margin="12,0,0,0" VerticalContentAlignment="Center" ToolTip="{x:Static l:Strings.ExportPresetTip}">
+                            <ComboBoxItem Content="{x:Static l:Strings.ExportPresetAny}" Tag="" IsSelected="True"/>
+                            <ComboBoxItem Content="{x:Static l:Strings.ExportPresetYouTube}" Tag="youtube"/>
+                            <ComboBoxItem Content="{x:Static l:Strings.ExportPresetHelpCenter}" Tag="help-center"/>
+                            <ComboBoxItem Content="{x:Static l:Strings.ExportPresetEmail}" Tag="email"/>
+                            <ComboBoxItem Content="{x:Static l:Strings.ExportPresetGifDocs}" Tag="gif-docs"/>
+                        </ComboBox>
+                        <ui:Button x:Name="ExportButton" Height="36" Margin="8,0,0,0" Appearance="Secondary" Click="Export_Click" ToolTip="{x:Static l:Strings.EditorExportTip}" IsEnabled="False">
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon Symbol="ArrowExportUp24" FontSize="16" Margin="0,0,6,0"/>
                                 <TextBlock Text="{x:Static l:Strings.EditorExport}" VerticalAlignment="Center"/>
@@ -466,6 +474,47 @@
                                     <TextBlock Text="{x:Static l:Strings.InspectorShortenButton}"/>
                                 </StackPanel>
                             </ui:Button>
+                        </StackPanel>
+
+                        <!--Look (A1): background, padding, corners, shadow; kept in style.json, painted on export.-->
+                        <StackPanel x:Name="LookPanel" Style="{StaticResource Panel}">
+                            <TextBlock Text="{x:Static l:Strings.LookSection}" Style="{StaticResource Section}"/>
+                            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,10" Text="{x:Static l:Strings.LookHint}"/>
+                            <ui:ToggleSwitch x:Name="LookSwitch" Content="{x:Static l:Strings.LookOn}" Checked="Look_Changed" Unchecked="Look_Changed"/>
+                            <StackPanel x:Name="LookControls" Margin="0,12,0,0">
+                                <Border CornerRadius="6" ClipToBounds="True" Margin="0,0,0,12" HorizontalAlignment="Center">
+                                    <Image x:Name="LookPreview" MaxHeight="180" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                </Border>
+                                <Grid Margin="0,0,0,4">
+                                    <TextBlock Text="{x:Static l:Strings.LookBackground}" Style="{StaticResource Key}"/>
+                                </Grid>
+                                <ComboBox x:Name="LookBackgroundBox" HorizontalAlignment="Stretch" SelectionChanged="Look_Changed"/>
+                                <Grid Margin="0,10,0,0">
+                                    <TextBlock Text="{x:Static l:Strings.LookPadding}" Style="{StaticResource Key}"/>
+                                    <TextBlock x:Name="LookPaddingValue" Style="{StaticResource Value}"/>
+                                </Grid>
+                                <Slider x:Name="LookPaddingSlider" Minimum="0" Maximum="200" Value="48" TickFrequency="4" IsSnapToTickEnabled="True" ValueChanged="Look_Changed"/>
+                                <Grid Margin="0,10,0,0">
+                                    <TextBlock Text="{x:Static l:Strings.LookCorners}" Style="{StaticResource Key}"/>
+                                    <TextBlock x:Name="LookCornersValue" Style="{StaticResource Value}"/>
+                                </Grid>
+                                <Slider x:Name="LookCornersSlider" Minimum="0" Maximum="48" Value="12" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="Look_Changed"/>
+                                <Grid Margin="0,10,0,0">
+                                    <TextBlock Text="{x:Static l:Strings.LookShadow}" Style="{StaticResource Key}"/>
+                                    <TextBlock x:Name="LookShadowValue" Style="{StaticResource Value}"/>
+                                </Grid>
+                                <Slider x:Name="LookShadowSlider" Minimum="0" Maximum="100" Value="45" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="Look_Changed"/>
+                                <Grid Margin="0,10,0,4">
+                                    <TextBlock Text="{x:Static l:Strings.LookShape}" Style="{StaticResource Key}"/>
+                                </Grid>
+                                <ComboBox x:Name="LookShapeBox" HorizontalAlignment="Stretch" SelectionChanged="Look_Changed">
+                                    <ComboBoxItem Content="{x:Static l:Strings.LookShapeWindow}" Tag="" IsSelected="True"/>
+                                    <ComboBoxItem Content="16:9" Tag="16:9"/>
+                                    <ComboBoxItem Content="4:3" Tag="4:3"/>
+                                    <ComboBoxItem Content="1:1" Tag="1:1"/>
+                                </ComboBox>
+                            </StackPanel>
+                            <TextBlock x:Name="LookWhereText" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,10,0,0"/>
                         </StackPanel>
 
                         <!--Changes-->
