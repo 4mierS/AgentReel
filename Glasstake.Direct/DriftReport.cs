@@ -6,13 +6,16 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Glasstake.Direct.Visual;
 
 namespace Glasstake.Direct;
 
 /// <param name="BeforeCrop">Crop from the baseline, relative to the shot list folder.</param>
 /// <param name="AfterCrop">Crop from this run, relative to the shot list folder.</param>
 /// <param name="Note">What changed, in words.</param>
-public sealed record DriftItem(string StepId, ShotAction Action, string? Caption, Drift? Drift, StepStatus Status, ElementSnapshot? Before, ElementInfo? After, string? BeforeCrop, string? AfterCrop, string Note);
+/// <param name="Visual">How the step's window frame compares with the baseline's (visual drift; paths in it are relative
+/// to the shot list folder). A visual change makes an otherwise unchanged or moved step <see cref="Drift.Changed"/>.</param>
+public sealed record DriftItem(string StepId, ShotAction Action, string? Caption, Drift? Drift, StepStatus Status, ElementSnapshot? Before, ElementInfo? After, string? BeforeCrop, string? AfterCrop, string Note, VisualStep? Visual = null);
 
 /// <summary>
 /// What a re-run of a shot list against the current app found, step by step, compared with the baseline: which
@@ -20,7 +23,8 @@ public sealed record DriftItem(string StepId, ShotAction Action, string? Caption
 /// which captions or edits need a look.
 /// </summary>
 /// <param name="Warning">Set when someone used the keyboard or mouse during the run (<see cref="ShotRun.Warning"/>).</param>
-public sealed record DriftReport(string ShotList, DateTime Created, IReadOnlyList<DriftItem> Items, string? Warning = null)
+/// <param name="Visual">Summary of the visual drift check, when one ran.</param>
+public sealed record DriftReport(string ShotList, DateTime Created, IReadOnlyList<DriftItem> Items, string? Warning = null, string? Visual = null)
 {
     public const string JsonFile = "drift.json";
     public const string HtmlFile = "drift.html";
@@ -35,10 +39,17 @@ public sealed record DriftReport(string ShotList, DateTime Created, IReadOnlyLis
 
     public string Summary =>
         $"{Items.Count} steps: {Count(Direct.Drift.Unchanged)} unchanged, {Count(Direct.Drift.Moved)} moved, {Count(Direct.Drift.Changed)} changed, " +
-        $"{Count(Direct.Drift.Missing)} missing, {Items.Count(c => c.Status == StepStatus.Failed && c.Drift != Direct.Drift.Missing)} failed otherwise, {Items.Count(c => c.Status == StepStatus.Skipped)} skipped.";
+        $"{Count(Direct.Drift.Missing)} missing, {Items.Count(c => c.Status == StepStatus.Failed && c.Drift != Direct.Drift.Missing)} failed otherwise, {Items.Count(c => c.Status == StepStatus.Skipped)} skipped." +
+        (Visual == null ? "" : $" {LooksDifferent} {(LooksDifferent == 1 ? "step looks" : "steps look")} different.");
+
+    /// <summary>
+    /// Steps whose window frame changed against the baseline (or could not be compared because the window size changed).
+    /// </summary>
+    public int LooksDifferent => Items.Count(c => c.Visual?.Status is VisualStatus.Changed or VisualStatus.SizeChanged);
 
     /// <param name="cropPrefix">Subfolder of this run's crops, relative to the shot list folder.</param>
-    public static DriftReport Build(ShotList baseline, ShotRun run, string cropPrefix)
+    /// <param name="visual">The run's visual drift (<see cref="VisualDrift.Check"/> on the run folder), if it was checked.</param>
+    public static DriftReport Build(ShotList baseline, ShotRun run, string cropPrefix, VisualDriftReport? visual = null)
     {
         var results = run.Steps.ToDictionary(k => k.StepId, StringComparer.Ordinal);
         var items = new List<DriftItem>();
@@ -51,11 +62,56 @@ public sealed record DriftReport(string ShotList, DateTime Created, IReadOnlyLis
             var after = result?.Element;
             var drift = result?.Drift ?? (step.Target != null && result?.Status == StepStatus.Failed ? Direct.Drift.Missing : null);
             var afterCrop = result?.Crop == null ? null : cropPrefix.TrimEnd('/') + "/" + result.Crop;
+            var note = Describe(step, result, before, after);
+            var look = visual?[step.Id] is { } found ? Relative(found, cropPrefix) : null;
 
-            items.Add(new DriftItem(step.Id, step.Action, step.Caption, drift, result?.Status ?? StepStatus.Skipped, before, after, before?.Crop, afterCrop, Describe(step, result, before, after)));
+            //A new icon, color or text is a change even when the element is still found where it was.
+            if (look?.Status is VisualStatus.Changed or VisualStatus.SizeChanged && result?.Status == StepStatus.Done)
+            {
+                if (drift is null or Direct.Drift.Unchanged or Direct.Drift.Moved)
+                    drift = Direct.Drift.Changed;
+
+                var looks = char.ToUpperInvariant(look.Note[0]) + look.Note[1..] + ".";
+                note = note is "Unchanged." or "Done." or "Found." ? looks : note.TrimEnd('.') + "; " + look.Note + ".";
+            }
+
+            items.Add(new DriftItem(step.Id, step.Action, step.Caption, drift, result?.Status ?? StepStatus.Skipped, before, after, before?.Crop, afterCrop, note, look));
         }
 
-        return new DriftReport(baseline.Name, DateTime.Now, items, run.Warning);
+        return new DriftReport(baseline.Name, DateTime.Now, items, run.Warning, visual?.Summary);
+    }
+
+    /// <summary>
+    /// Visual paths are relative to the run folder; the report's are relative to the shot list folder.
+    /// </summary>
+    private static VisualStep Relative(VisualStep step, string runPrefix)
+    {
+        string? Rebase(string? path)
+        {
+            if (path == null)
+                return null;
+
+            var parts = new List<string>();
+
+            foreach (var part in (runPrefix.TrimEnd('/') + "/" + path).Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (part == "..")
+                {
+                    if (parts.Count > 0 && parts[^1] != "..")
+                        parts.RemoveAt(parts.Count - 1);
+                    else
+                        parts.Add(part);
+                }
+                else if (part != ".")
+                {
+                    parts.Add(part);
+                }
+            }
+
+            return string.Join('/', parts);
+        }
+
+        return step with { Before = Rebase(step.Before), After = Rebase(step.After), Diff = Rebase(step.Diff) };
     }
 
     private static string Describe(ShotStep step, StepResult? result, ElementSnapshot? before, ElementInfo? after)
@@ -129,12 +185,16 @@ public sealed record DriftReport(string ShotList, DateTime Created, IReadOnlyLis
         var html = new StringBuilder();
         html.Append("<!doctype html><meta charset=\"utf-8\"><title>Drift · ").Append(WebUtility.HtmlEncode(ShotList)).Append("</title>");
         html.Append("<style>body{font:14px Segoe UI,sans-serif;margin:24px;background:#111;color:#eee}table{border-collapse:collapse}td,th{padding:8px 12px;border-bottom:1px solid #333;text-align:left;vertical-align:middle}")
-            .Append("img{max-width:260px;max-height:90px;border:1px solid #444}.Unchanged{color:#4ade80}.Moved{color:#60a5fa}.Changed{color:#fbbf24}.Missing,.Failed{color:#f87171}</style>");
+            .Append("img{max-width:260px;max-height:90px;border:1px solid #444}img.diff{max-width:420px;max-height:160px}.Unchanged{color:#4ade80}.Moved{color:#60a5fa}.Changed{color:#fbbf24}.Missing,.Failed{color:#f87171}</style>");
         html.Append("<h1>").Append(WebUtility.HtmlEncode(ShotList)).Append("</h1><p>").Append(WebUtility.HtmlEncode(Summary)).Append("</p>");
 
         if (Warning != null)
             html.Append("<p class=\"Changed\">⚠ ").Append(WebUtility.HtmlEncode(Warning)).Append("</p>");
-        html.Append("<table><tr><th>Step</th><th>Status</th><th>Before</th><th>Now</th><th>Note</th></tr>");
+        if (Visual != null)
+            html.Append("<p>").Append(WebUtility.HtmlEncode(Visual)).Append("</p>");
+
+        var looks = Items.Any(a => a.Visual != null);
+        html.Append("<table><tr><th>Step</th><th>Status</th><th>Before</th><th>Now</th>").Append(looks ? "<th>Look (baseline | now)</th>" : "").Append("<th>Note</th></tr>");
 
         foreach (var item in Items)
         {
@@ -144,8 +204,24 @@ public sealed record DriftReport(string ShotList, DateTime Created, IReadOnlyLis
             if (item.Caption != null)
                 html.Append("<br><small>").Append(WebUtility.HtmlEncode(item.Caption)).Append("</small>");
 
-            html.Append("</td><td class=\"").Append(label).Append("\">").Append(label).Append("</td><td>").Append(Image(item.BeforeCrop)).Append("</td><td>").Append(Image(item.AfterCrop))
-                .Append("</td><td>").Append(WebUtility.HtmlEncode(item.Note)).Append("</td></tr>");
+            html.Append("</td><td class=\"").Append(label).Append("\">").Append(label).Append("</td><td>").Append(Image(item.BeforeCrop)).Append("</td><td>").Append(Image(item.AfterCrop));
+
+            if (looks)
+            {
+                html.Append("</td><td>");
+
+                if (item.Visual?.Diff != null)
+                {
+                    var diff = WebUtility.HtmlEncode(Path.GetRelativePath(folder, Path.Combine(shotListFolder, item.Visual.Diff)).Replace('\\', '/'));
+                    html.Append("<a href=\"").Append(diff).Append("\"><img class=\"diff\" src=\"").Append(diff).Append("\"></a>");
+                }
+                else
+                {
+                    html.Append(WebUtility.HtmlEncode(item.Visual?.Status.ToString() ?? "–"));
+                }
+            }
+
+            html.Append("</td><td>").Append(WebUtility.HtmlEncode(item.Note)).Append("</td></tr>");
         }
 
         return html.Append("</table>").ToString();

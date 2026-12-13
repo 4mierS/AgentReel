@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using Glasstake.Direct;
+using Glasstake.Direct.Visual;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
@@ -121,7 +122,8 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         var (relative, runFolder) = _store.NewRunFolder(list.Name);
         var cropFolder = baseline ? _store.ResetBaseline(list.Name) : runFolder;
 
-        var player = new ShotPlayer(new ShotRunOptions { StepDelayMs = Math.Clamp(stepDelayMs, 0, 5000), CropFolder = cropFolder, CloseAppAtEnd = !keepAppOpen, ShotListFolder = baseline ? null : _store.FolderOf(list.Name) });
+        //A baseline also keeps one frame of the window per step (baseline/steps/), for check_drift's visual compare.
+        var player = new ShotPlayer(new ShotRunOptions { StepDelayMs = Math.Clamp(stepDelayMs, 0, 5000), CropFolder = cropFolder, CloseAppAtEnd = !keepAppOpen, ShotListFolder = baseline ? null : _store.FolderOf(list.Name), StepFramesFolder = baseline ? cropFolder : null });
         var run = await player.RunAsync(list, token: cancellationToken);
 
         if (baseline)
@@ -154,11 +156,14 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         return text.ToString();
     }
 
-    [McpServerTool(Name = "check_drift"), Description("Plays a shot list against the current build of the app and compares every step's element with the baseline: unchanged, moved (same element, new place), changed (renamed, only found by a similar name, or only found by its baseline picture when UI Automation lost it – captions may be wrong), missing. Keeps going after failures so every step gets a status. Returns the report and an image with baseline and current crops side by side; drift.json/drift.html are saved in the shot list's runs folder. Unchanged and moved steps can be re-shot as is; changed and missing ones need the user's review.")]
+    [McpServerTool(Name = "check_drift"), Description("Plays a shot list against the current build of the app and compares every step's element with the baseline: unchanged, moved (same element, new place), changed (renamed, only found by a similar name, or only found by its baseline picture when UI Automation lost it – captions may be wrong), missing. With visual=true (default) it also compares a frame of the window after every step with the baseline's frame: a new icon, color or text makes the step 'changed' even when its element is found where it was; masks hide parts that always differ (clock, user name). Keeps going after failures so every step gets a status. Returns the report, an image with baseline and current crops side by side, and the diff pictures of the first visually changed steps (baseline left, changes in magenta right); drift.json/drift.html/visual.json are saved in the shot list's runs folder. Unchanged and moved steps can be re-shot as is; changed and missing ones need the user's review.")]
     public async Task<IEnumerable<ContentBlock>> CheckDrift(
         [Description("Shot list name. It needs a baseline (run_shot_list with baseline=true).")] string name,
         [Description("Pause after each step in milliseconds.")] int stepDelayMs = 200,
         [Description("Leave the app open at the end (when the run launched it).")] bool keepAppOpen = false,
+        [Description("Also compare how every step looks (a window frame per step) with the baseline's frames. Needs a baseline taken with step frames (run_shot_list with baseline=true).")] bool visual = true,
+        [Description("Visual threshold in percent: a step looks changed when this share of the pixels in some 16×16 px area differs (beyond anti-aliasing noise). Lower = stricter.")] double visualThreshold = 3,
+        [Description("Parts of the window to ignore, as JSON: [{\"x\":1200,\"y\":8,\"width\":90,\"height\":20,\"name\":\"clock\"}] in window pixels from the top-left corner; add \"step\":\"<step id>\" to mask only that step's frame.")] string? masks = null,
         CancellationToken cancellationToken = default)
     {
         var list = Load(name);
@@ -166,11 +171,16 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         if (!list.Steps.Any(a => a.Target?.Snapshot != null))
             throw new McpException($"\"{list.Name}\" has no baseline yet. Run run_shot_list with baseline=true on the build to compare against.");
 
+        var options = visual ? VisualOptionsOf(visualThreshold, masks) : null;
+        var baselineFolder = Path.Combine(_store.FolderOf(list.Name), ShotListStore.BaselineFolder);
+        var compareLooks = options != null && StepFrames.Exist(baselineFolder);
+
         var (relative, runFolder) = _store.NewRunFolder(list.Name);
-        var player = new ShotPlayer(new ShotRunOptions { StepDelayMs = Math.Clamp(stepDelayMs, 0, 5000), CropFolder = runFolder, CloseAppAtEnd = !keepAppOpen, ContinueOnError = true, ShotListFolder = _store.FolderOf(list.Name) });
+        var player = new ShotPlayer(new ShotRunOptions { StepDelayMs = Math.Clamp(stepDelayMs, 0, 5000), CropFolder = runFolder, CloseAppAtEnd = !keepAppOpen, ContinueOnError = true, ShotListFolder = _store.FolderOf(list.Name), StepFramesFolder = compareLooks ? runFolder : null });
         var run = await player.RunAsync(list, token: cancellationToken);
 
-        var report = DriftReport.Build(list, run, relative);
+        var looks = compareLooks ? VisualDrift.Check(baselineFolder, runFolder, options, list.Steps.Select(s => s.Id)) : null;
+        var report = DriftReport.Build(list, run, relative, looks);
         report.Save(runFolder, _store.FolderOf(list.Name));
         File.WriteAllText(Path.Combine(runFolder, "run.json"), JsonSerializer.Serialize(run, ShotList.Json));
 
@@ -182,6 +192,11 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         if (report.Warning != null)
             text.Append("\n⚠ ").Append(report.Warning);
 
+        if (looks != null)
+            text.Append('\n').Append(looks.Summary);
+        else if (visual)
+            text.Append("\nLooks were not compared: the baseline has no step frames yet. Run run_shot_list with baseline=true on the build to compare against.");
+
         text.Append($"\nReport: {Path.Combine(runFolder, DriftReport.HtmlFile)}");
 
         foreach (var item in report.Items)
@@ -189,7 +204,42 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
 
         var blocks = new List<ContentBlock> { new TextContentBlock { Text = text.ToString() } };
         blocks.Add(ImageContentBlock.FromBytes(File.ReadAllBytes(Path.Combine(runFolder, DriftReport.SummaryFile)), "image/png"));
+
+        //The diff pictures of the first changed steps, so the agent sees what looks different without opening files.
+        foreach (var step in looks?.Steps.Where(w => w.Diff != null).Take(MaxDiffPictures) ?? [])
+        {
+            blocks.Add(new TextContentBlock { Text = $"{step.StepId}: {step.Note} (baseline left, now right)" });
+            blocks.Add(ImageContentBlock.FromBytes(File.ReadAllBytes(Path.Combine(runFolder, step.Diff!)), "image/png"));
+        }
+
         return blocks;
+    }
+
+    private const int MaxDiffPictures = 3;
+
+    internal static VisualOptions VisualOptionsOf(double threshold, string? masks)
+    {
+        if (double.IsNaN(threshold) || threshold <= 0 || threshold > 100)
+            throw new McpException("visualThreshold must be a percentage above 0 and at most 100.");
+
+        IReadOnlyList<VisualMask> parsed = [];
+
+        if (!string.IsNullOrWhiteSpace(masks))
+        {
+            try
+            {
+                parsed = JsonSerializer.Deserialize<List<VisualMask>>(masks, ShotList.Json) ?? [];
+            }
+            catch (JsonException ex)
+            {
+                throw new McpException("masks is not valid JSON: " + ex.Message);
+            }
+
+            if (parsed.Any(a => a.Width <= 0 || a.Height <= 0))
+                throw new McpException("Every mask needs a width and height above 0.");
+        }
+
+        return new VisualOptions { Threshold = threshold, Masks = parsed };
     }
 
     private ShotList Load(string name)
