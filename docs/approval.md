@@ -151,7 +151,7 @@ What it does:
 
 Inputs: `registry` (default `.`), `app`, `args`, `videos`, `reshoot` (`true`), `publish` (`pull-request` | `dry-run` |
 `none`), `pending` (`draft` | `skip`), `merge-auto-approved` (`false`), `token` (`github.token`), `glasstake`,
-`download-url`, `dotnet-version` (`9.0.x`), `out`, `step-delay`, `language` (`en`), `upload` (`true`), `artifact-name`
+`download-url`, `dotnet-version` (`9.0.x`), `out`, `preset` (A1's export presets; `gif-docs` adds `<id>.gif`), `step-delay`, `language` (`en`), `upload` (`true`), `artifact-name`
 (`glasstake`), `upload-recordings` (`false`), `fail-on-error` (`false`).
 
 Outputs: `folder`, `check-exit-code`, `status-exit-code`, `changed`, `pending` (comma-separated ids),

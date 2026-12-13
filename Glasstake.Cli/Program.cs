@@ -11,6 +11,8 @@ using Glasstake.Editing;
 using Glasstake.Editing.Guides;
 using Glasstake.Editing.Privacy;
 using Glasstake.Editing.Shots;
+using Glasstake.Editing.Style;
+using Glasstake.Export;
 
 namespace Glasstake.Cli;
 
@@ -61,6 +63,9 @@ public static class Program
           --video <id>         check: only this video (repeat for more).
           --reshoot            check: re-shoot the changed videos; the new versions wait for approval (nothing is
                                published). Each is exported to <out>/<id>/<id>.mp4, its guide to <out>/<id>/guide/.
+          --preset <name>      film/reshoot --export, check --reshoot: export preset youtube, help-center, email or
+                               gif-docs (check: an MP4 preset sets <id>.mp4; gif-docs adds <id>.gif for publish.gif).
+                               The look (style.json) is always applied.
           --state <file>       check --reshoot: the approval state the new versions are added to (default:
                                glasstake.state.json next to the registry; see docs/approval.md).
 
@@ -112,6 +117,8 @@ public static class Program
             throw new ArgumentException("--reshoot, --video and --state belong to 'glasstake check'.");
 
         Culture(options.Language);
+
+        CheckPreset(options, command is "film" or "reshoot" && options.Export != null);
 
         if (options.Guide != null && command != "reshoot")
             throw new ArgumentException("--guide belongs to 'glasstake reshoot'; 'glasstake guide' takes --out.");
@@ -288,6 +295,8 @@ public static class Program
         if (options.State != null && !options.Reshoot)
             throw new ArgumentException("--state needs --reshoot: only re-shot versions wait for approval.");
 
+        CheckPreset(options, options.Reshoot);
+
         var registry = VideoRegistry.Load(path ?? Directory.GetCurrentDirectory());
         var output = CheckFolder(registry, options);
 
@@ -391,8 +400,13 @@ public static class Program
                 Directory.CreateDirectory(videoOut);
                 File.WriteAllText(Path.Combine(videoOut, "reshoot.txt"), shot.Summary);
 
+                //The MP4 always; a GIF preset (gif-docs) adds <id>.gif, which publish puts at publish.gif.
                 var export = Path.Combine(videoOut, video.Id + ".mp4");
-                await RecordingExport.ExportAsync(shot.Version, RecordingExport.Parse(".mp4"), export);
+                var preset = ExportPresets.Find(options.Preset);
+                await ExportFileAsync(shot.Version, export, preset?.Settings.Format == ExportFormat.Mp4 ? preset.Id : null);
+
+                if (preset?.Settings.Format == ExportFormat.Gif)
+                    await ExportFileAsync(shot.Version, Path.Combine(videoOut, video.Id + ".gif"), preset.Id);
 
                 var clean = shot.Film.Take.Steps.All(a => a.Played) && shot.Edits.Dropped.Count == 0;
                 var privacy = await ScanPrivacyAsync(shot.Version);
@@ -457,11 +471,31 @@ public static class Program
             return;
 
         var path = Path.GetFullPath(options.Export);
-        var format = RecordingExport.Parse(Path.GetExtension(path));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
-        await RecordingExport.ExportAsync(recording, format, path);
+        await ExportFileAsync(recording, path, options.Preset);
         Console.WriteLine($"Exported: {path}");
+    }
+
+    /// <summary>
+    /// Exports with the recording's look (style.json) and an export preset (youtube, help-center, email, gif-docs) or
+    /// the defaults. The file's extension decides the format.
+    /// </summary>
+    internal static Task ExportFileAsync(Recording recording, string path, string? preset) =>
+        RecordingExport.ExportAsync(recording, ExportChoices.Resolve(preset, RecordingExport.Parse(Path.GetExtension(path))), StyleLocation.Of(recording).Load(), path);
+
+    /// <summary>
+    /// The preset's id, after checking it exists; refused where nothing is exported.
+    /// </summary>
+    internal static void CheckPreset(Options options, bool exports)
+    {
+        if (options.Preset == null)
+            return;
+
+        if (!exports)
+            throw new ArgumentException("--preset belongs to film/reshoot with --export, and check --reshoot.");
+
+        _ = ExportChoices.Resolve(options.Preset);
     }
 
     private static (string Relative, string Full) OutFolder(string folder, Options options)
@@ -528,6 +562,11 @@ internal sealed record Options(string? App, string? Arguments, string? Out, stri
     public bool Reshoot { get; init; }
 
     /// <summary>
+    /// film/reshoot --export, check --reshoot: the export preset.
+    /// </summary>
+    public string? Preset { get; init; }
+
+    /// <summary>
     /// check --reshoot: the approval state file.
     /// </summary>
     public string? State { get; init; }
@@ -564,6 +603,7 @@ internal sealed record Options(string? App, string? Arguments, string? Out, stri
                 "--guide" => options with { Guide = value },
                 "--language" => options with { Language = value },
                 "--state" => options with { State = value },
+                "--preset" => options with { Preset = value },
                 _ => throw new ArgumentException($"Unknown option '{args[i]}'.")
             };
 
