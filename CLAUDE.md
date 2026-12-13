@@ -142,6 +142,8 @@ hotkey were never tested by Amir.
 
 ## Next – START HERE
 
+0. Read `docs/handoff-2026-12-13.md` first: product review with Amir, agreed order (dogfooding, package A editor
+   control, package B release pipeline, package C publishing, installer) and the open decisions to ask him.
 1. Fresh repo with a clean history, own LICENSE, NOTICE only for third-party libraries (WPF UI, Vortice, …);
    README rewritten (today's README/NOTICE still describe the fork).
 2. Localization leftovers: a language picker in Studio (today only settings.json/env); German texts for the anchored
