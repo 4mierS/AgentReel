@@ -11,7 +11,7 @@
     <value>In {0} gibt es keine Aufnahme mit Bildern.</value>
   </data>
   <data name="AppUsage" xml:space="preserve">
-    <value>Aufruf: Glasstake.Studio [edit &lt;Aufnahmeordner&gt; | review &lt;Bearbeitungsordner&gt; | approve-shots &lt;Shot-Listen-Ordner&gt;]</value>
+    <value>Aufruf: Glasstake.Studio [edit &lt;Aufnahmeordner&gt; | review &lt;Bearbeitungsordner&gt; | approve-shots &lt;Shot-Listen-Ordner&gt; | connect]</value>
   </data>
   <data name="Record" xml:space="preserve">
     <value>Aufnehmen</value>
@@ -795,5 +795,54 @@
   </data>
   <data name="PromptExport" xml:space="preserve">
     <value>Exportiere „{0}“ als MP4</value>
+  </data>
+  <!--I1: Connect to Claude (installer).-->
+  <data name="ConnectButton" xml:space="preserve">
+    <value>Mit Claude verbinden</value>
+  </data>
+  <data name="ConnectTip" xml:space="preserve">
+    <value>Fügt Glasstake zu Claude Code und Claude Desktop hinzu, damit Claude für dich aufnehmen, schneiden und filmen kann. Deine anderen Server bleiben, wie sie sind.</value>
+  </data>
+  <data name="ConnectTitle" xml:space="preserve">
+    <value>Mit Claude verbinden</value>
+  </data>
+  <data name="ConnectClaudeCode" xml:space="preserve">
+    <value>Claude Code</value>
+  </data>
+  <data name="ConnectClaudeDesktop" xml:space="preserve">
+    <value>Claude Desktop</value>
+  </data>
+  <data name="ConnectClaudeDesktopStore" xml:space="preserve">
+    <value>Claude Desktop (Microsoft Store)</value>
+  </data>
+  <data name="ConnectAdded" xml:space="preserve">
+    <value>{0}: verbunden.</value>
+  </data>
+  <data name="ConnectUpdated" xml:space="preserve">
+    <value>{0}: verbunden. Vorher zeigte der Eintrag auf {1}.</value>
+  </data>
+  <data name="ConnectUnchanged" xml:space="preserve">
+    <value>{0}: war schon verbunden.</value>
+  </data>
+  <data name="ConnectNotInstalled" xml:space="preserve">
+    <value>{0}: nicht installiert.</value>
+  </data>
+  <data name="ConnectFailed" xml:space="preserve">
+    <value>{0}: nicht geändert. {1}</value>
+  </data>
+  <data name="ConnectFile" xml:space="preserve">
+    <value>Datei: {0}</value>
+  </data>
+  <data name="ConnectBackup" xml:space="preserve">
+    <value>Sicherung: {0}</value>
+  </data>
+  <data name="ConnectRestart" xml:space="preserve">
+    <value>Starte Claude Desktop neu und führe in Claude Code /mcp aus, damit du die Werkzeuge von Glasstake siehst.</value>
+  </data>
+  <data name="ConnectNoClaude" xml:space="preserve">
+    <value>Keine Claude-App gefunden. Installiere Claude Code oder Claude Desktop und verbinde dann noch einmal.</value>
+  </data>
+  <data name="ConnectNoServer" xml:space="preserve">
+    <value>Glasstake.Mcp.exe liegt nicht neben Studio ({0}). Installiere Glasstake neu.</value>
   </data>
 </root>
