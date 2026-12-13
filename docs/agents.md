@@ -37,7 +37,10 @@ Decisions (Amir, 2026-12-13, after waves 1 and 2):
 6. Cloud sessions run on Linux: WPF, UI Automation, capture and Studio cannot run there. Write tests anyway; the
    Windows CI (`.github/workflows/build.yml`, runs on every pull request) is the check. Prefer code that is testable
    without a desktop (pure functions over pictures, JSON and file trees).
-7. When the task is done, open a **draft** pull request to `main` and wait for CI. If CI fails, fix it. If two
+7. **No CI while iterating** (Amir, 2026-12-13): every red run notifies him. Do not push or dispatch workflows while
+   you work; commit locally and check what you can without CI. At the end, push once and open the draft PR (one
+   Build run) and dispatch a needed demo workflow once. If that is red, fix it in at most one more push.
+   When the task is done, open a **draft** pull request to `main` and wait for CI. If CI fails, fix it. If two
    different fixes for the same failure did not work, leave the PR a draft, write what fails and what you tried,
    and stop. Never skip, weaken or delete a test to get green. Do not merge; the orchestrator reviews and merges.
 8. Do not report a check that did not run as passed. Say plainly what ran on Windows CI and what was never run

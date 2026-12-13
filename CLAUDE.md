@@ -159,6 +159,19 @@ Done (all merged and pushed):
   `docs-demo`, left open as a sample), second run a no-op (commits carry a `Glasstake-Build` trailer; same build = no
   new commit). Repo setting "Allow GitHub Actions to create and approve pull requests" is on.
 
+- Wave 4 (2026-12-13, PRs #17–#20): M1 MCP over stdio (`Glasstake.Mcp.Tests/Stdio*`: all 32 tools listed, the new
+  tools driven on the WPF sample; fix: the server's std handles are no longer inherited by apps it starts); Q1 grouped
+  visual reasons, dialog steps cropped in guides, new build's app version (`--app-version`), caption proposals through
+  review (`propose_captions`), per-test recording stores (`RecordingStore.Use`, `TestFolders.OwnStore`); R1
+  `fresh-repo/` (proprietary LICENSE draft, EULA draft, THIRD-PARTY-NOTICES from real package metadata, new README,
+  MIGRATION.md + dry-run migrate scripts; needs attorney review, a rewritten CLAUDE.md overlay and Amir's choices);
+  D2 dogfooding on Notepad++ 8.6.9→8.7.9 and 7-Zip 24.08→25.01 (`dogfood.yml`, `samples/dogfood/`,
+  `docs/dogfood.md`: findings F1–F18, follow-ups P1–P10): click falls back to the guarded mouse click when a pattern
+  refuses, `MatchKind.OnlyOfType`; first real app update re-shot end to end (7-Zip grid lines). Open blockers: menu
+  popup items (P10), dialogs in child processes like 7zG.exe (P9), film plays on after a failed step (P1), element
+  masks against volatile list content (P6), `glasstake inspect` (P3).
+- CI rule (Amir): sessions do not push or dispatch while iterating; one push and one demo run at the end.
+
 Known limits: real keyboard input during a run lands in the app (re-shoot in a VM/CI); a step whose element is in a
 dialog shows "not on screen" in the draft unless its target names the window; Studio's mouse gestures and the F8
 hotkey were never tested by Amir.
