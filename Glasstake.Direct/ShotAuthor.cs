@@ -97,7 +97,8 @@ public static class ShotAuthor
     /// <summary>
     /// The shot list with every step's snapshot taken from <paramref name="run"/>: where each element was and what it
     /// looked like (crop file names are prefixed with <paramref name="cropPrefix"/>, the subfolder of the crops).
-    /// Steps that failed keep their old snapshot.
+    /// Steps that failed keep their old snapshot. The window size the run measured becomes the list's
+    /// <see cref="ShotList.Window"/>, unless the run could not fit the window to the size the list asks for.
     /// </summary>
     public static ShotList WithBaseline(ShotList list, ShotRun run, string cropPrefix)
     {
@@ -114,6 +115,7 @@ public static class ShotAuthor
             return step with { Target = step.Target with { Snapshot = LocatorMatcher.SnapshotOf(result.Element, crop) } };
         }).ToList();
 
-        return list.WithSteps(steps);
+        var window = run.Window is { Status: Setup.FitStatus.Measured or Setup.FitStatus.Fitted, Actual: { } actual } ? actual : list.Window;
+        return list.WithSteps(steps) with { Window = window };
     }
 }
