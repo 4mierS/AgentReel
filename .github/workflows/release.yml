@@ -1,0 +1,71 @@
+name: Release
+
+# Builds the per-user Glasstake setup (self-contained, Inno Setup 6), installs and uninstalls it on the runner as a
+# smoke test, and uploads it as a workflow artifact. Nothing is published: no GitHub release, no signing (see
+# docs/progress/I1.md for what signing would need).
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content Directory.Build.props
+          $version = @($props.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
+          # A tag must name the version the setup is built with.
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match <Version>$version</Version> in Directory.Build.props."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          function Find-Iscc { Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName }
+          $iscc = Find-Iscc
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Installing Inno Setup failed.' }
+            $iscc = Find-Iscc
+          }
+          if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found.' }
+          (Get-Item $iscc).VersionInfo.ProductVersion
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+
+      - name: Build setup
+        shell: pwsh
+        run: ./installer/build.ps1 -Output artifacts
+
+      - name: Smoke test (install, connect, uninstall)
+        shell: pwsh
+        run: ./installer/smoke-test.ps1 -Setup "artifacts/installer/Glasstake-Setup-${{ steps.version.outputs.version }}-x64.exe" -Logs artifacts/smoke-logs
+
+      - name: Upload setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: Glasstake-Setup-${{ steps.version.outputs.version }}-x64
+          path: artifacts/installer/Glasstake-Setup-${{ steps.version.outputs.version }}-x64.exe
+          if-no-files-found: error
+
+      - name: Upload smoke test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-logs
+          path: artifacts/smoke-logs
+          if-no-files-found: ignore
