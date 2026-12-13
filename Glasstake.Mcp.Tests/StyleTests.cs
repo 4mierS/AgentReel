@@ -48,6 +48,10 @@ public sealed class StyleTests : IDisposable
         Assert.Equal(new VideoStyle("#ABCDEF", "#112233", 45, 20, 8, 30, 12, -4, "16:9"), loaded);
         Assert.Contains("\"cornerRadius\": 8", File.ReadAllText(Path.Combine(folder, VideoStyle.FileName)));
 
+        //A flat background stays flat: a missing backgroundTo would read as the default gradient end.
+        new VideoStyle("#FFFFFF", null).Save(folder);
+        Assert.Equal(new VideoStyle("#FFFFFF", null), VideoStyle.Load(folder));
+
         Assert.True(VideoStyle.Delete(folder));
         Assert.Null(VideoStyle.Load(folder));
         Assert.False(VideoStyle.Delete(folder));

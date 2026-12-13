@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace Glasstake.Editing.Style;
 
@@ -39,10 +38,13 @@ public sealed record VideoStyle(
 
     public static readonly VideoStyle Default = new();
 
+    /// <summary>
+    /// Nulls are written: a missing value reads as its default (the default gradient end, for example), so a flat
+    /// background must say "backgroundTo": null.
+    /// </summary>
     public static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         WriteIndented = true
     };
 
