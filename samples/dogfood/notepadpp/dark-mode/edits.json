@@ -1,0 +1,10 @@
+{
+  "edits": [
+    { "id": "settings-caption", "kind": "caption", "at": { "stepId": "settings" }, "text": "Open the Settings menu" },
+    { "id": "preferences-caption", "kind": "caption", "at": { "stepId": "preferences" }, "text": "Click Preferences…" },
+    { "id": "category-caption", "kind": "caption", "at": { "stepId": "category" }, "text": "Pick Dark Mode on the left" },
+    { "id": "dark-caption", "kind": "caption", "at": { "stepId": "dark" }, "text": "Choose Dark mode" },
+    { "id": "close-caption", "kind": "caption", "at": { "stepId": "close" }, "text": "Close the preferences: the editor is dark now" },
+    { "id": "preferences-highlight", "kind": "highlight", "at": { "stepId": "preferences" }, "followElement": true }
+  ]
+}

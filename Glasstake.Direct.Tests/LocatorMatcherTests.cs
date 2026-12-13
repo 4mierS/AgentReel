@@ -23,6 +23,43 @@ public class LocatorMatcherTests
     }
 
     [Fact]
+    public void A_locator_with_only_a_control_type_finds_the_one_element_of_that_type_in_its_window()
+    {
+        //Dogfooding (D2): 7-Zip's Create Folder dialog has one unnamed edit box; { controlType: Edit, window: "Create
+        //Folder" } was never found, because a type alone scores below the threshold without a baseline.
+        var edit = Element("100", null, "Edit", window: "Create Folder");
+        var elsewhere = Element("1003", "D:\\files\\", "Edit", window: "D:\\files\\ - 7-Zip");
+        var locator = new Locator(ControlType: "Edit", Window: "Create Folder");
+
+        var match = LocatorMatcher.Best(locator, [elsewhere, Element("1", "OK", window: "Create Folder"), edit]);
+
+        Assert.Same(edit, match!.Element);
+        Assert.Equal(MatchKind.OnlyOfType, match.Kind);
+        Assert.Equal(Drift.Unchanged, LocatorMatcher.Classify(locator, match));
+
+        //Two candidates: which one is meant is unclear, so none is taken.
+        Assert.Null(LocatorMatcher.Best(locator, [edit, Element("101", null, "Edit", window: "Create Folder")]));
+
+        //Without a window, the edit elsewhere counts too.
+        Assert.Null(LocatorMatcher.Best(new Locator(ControlType: "Edit"), [elsewhere, edit]));
+
+        //A name rules the fallback out: a named element that is not there is missing, not "the only edit".
+        Assert.Null(LocatorMatcher.Best(locator with { Name = "Folder name" }, [edit]));
+    }
+
+    [Fact]
+    public void A_type_only_step_is_found_by_its_baseline_id_afterwards()
+    {
+        var edit = Element("100", null, "Edit", window: "Create Folder");
+        var locator = new Locator(ControlType: "Edit", Window: "Create Folder", Snapshot: LocatorMatcher.SnapshotOf(edit));
+
+        var match = LocatorMatcher.Best(locator, [edit, Element("101", null, "Edit", window: "Create Folder", x: 200)]);
+
+        Assert.Same(edit, match!.Element);
+        Assert.Equal(MatchKind.AutomationId, match.Kind);
+    }
+
+    [Fact]
     public void Name_and_control_type_find_elements_without_an_id()
     {
         var save = Element(null, "Save");

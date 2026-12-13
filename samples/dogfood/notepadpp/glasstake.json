@@ -1,0 +1,11 @@
+{
+  // D2 dogfooding (.github/workflows/dogfood.yml): Notepad++ (portable zip from its GitHub releases, downloaded and
+  // checksum-pinned by the workflow, never committed). The workflow passes the exe and the text file with --app/--args.
+  "version": 1,
+  "app": { "path": "notepad++.exe", "arguments": "-nosession -noPlugin dogfood.txt" },
+  "videos": [
+    { "id": "npp-word-wrap", "title": "Turn on word wrap", "shotList": "word-wrap", "appVersion": "8.6.9" },
+    { "id": "npp-find", "title": "Find a word", "shotList": "find", "appVersion": "8.6.9" },
+    { "id": "npp-dark-mode", "title": "Switch to dark mode", "shotList": "dark-mode", "appVersion": "8.6.9" }
+  ]
+}

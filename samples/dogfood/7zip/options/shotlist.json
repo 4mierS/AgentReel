@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "7zip-grid-lines",
+  "description": "7-Zip File Manager: show grid lines in Tools > Options > Settings (menu, a tabbed property sheet, a check box). D2 dogfooding.",
+  "app": { "path": "7zFM.exe", "arguments": "files", "windowTitle": "files" },
+  "setup": {
+    "commands": [
+      { "id": "clean-settings", "run": "reg.exe", "arguments": "delete HKCU\\Software\\7-Zip /f", "ignoreExitCode": true }
+    ]
+  },
+  "steps": [
+    { "id": "open", "action": "launch" },
+    { "id": "tools", "action": "click", "target": { "name": "Tools", "controlType": "MenuItem" }, "caption": "Open the Tools menu" },
+    { "id": "options", "action": "click", "target": { "name": "Options...", "controlType": "MenuItem" }, "caption": "Click Options…", "expect": { "windowTitle": "Options" } },
+    { "id": "settings", "action": "click", "target": { "name": "Settings", "controlType": "TabItem", "window": "Options" }, "caption": "Open the Settings tab" },
+    { "id": "grid", "action": "click", "target": { "name": "Show grid lines", "controlType": "CheckBox", "window": "Options" }, "caption": "Tick Show grid lines" },
+    { "id": "ok", "action": "click", "target": { "name": "OK", "controlType": "Button", "window": "Options" }, "caption": "Click OK: the file list has grid lines" }
+  ]
+}

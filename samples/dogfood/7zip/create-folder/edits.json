@@ -1,0 +1,10 @@
+{
+  "edits": [
+    { "id": "file-caption", "kind": "caption", "at": { "stepId": "file" }, "text": "Open the File menu" },
+    { "id": "create-caption", "kind": "caption", "at": { "stepId": "create" }, "text": "Click Create Folder" },
+    { "id": "name-caption", "kind": "caption", "at": { "stepId": "name" }, "text": "Name the folder" },
+    { "id": "ok-caption", "kind": "caption", "at": { "stepId": "ok" }, "text": "Click OK" },
+    { "id": "created-caption", "kind": "caption", "at": { "stepId": "created" }, "text": "The new folder is in the list" },
+    { "id": "create-highlight", "kind": "highlight", "at": { "stepId": "create" }, "followElement": true }
+  ]
+}

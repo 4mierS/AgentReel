@@ -1,0 +1,10 @@
+{
+  "edits": [
+    { "id": "tools-caption", "kind": "caption", "at": { "stepId": "tools" }, "text": "Open the Tools menu" },
+    { "id": "options-caption", "kind": "caption", "at": { "stepId": "options" }, "text": "Click Options…" },
+    { "id": "settings-caption", "kind": "caption", "at": { "stepId": "settings" }, "text": "Open the Settings tab" },
+    { "id": "grid-caption", "kind": "caption", "at": { "stepId": "grid" }, "text": "Tick Show grid lines" },
+    { "id": "ok-caption", "kind": "caption", "at": { "stepId": "ok" }, "text": "Click OK: the file list has grid lines" },
+    { "id": "options-highlight", "kind": "highlight", "at": { "stepId": "options" }, "followElement": true }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "edits": [
+    { "id": "view-caption", "kind": "caption", "at": { "stepId": "view" }, "text": "Open the View menu" },
+    { "id": "wrap-caption", "kind": "caption", "at": { "stepId": "wrap" }, "text": "Click Word wrap" },
+    { "id": "wrapped-caption", "kind": "caption", "at": { "stepId": "wrapped" }, "text": "Long lines now wrap at the window edge" },
+    { "id": "wrap-highlight", "kind": "highlight", "at": { "stepId": "wrap" }, "followElement": true }
+  ]
+}
