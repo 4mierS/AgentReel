@@ -6,6 +6,7 @@ using System.Windows.Media.Imaging;
 using Microsoft.Extensions.Logging;
 using Glasstake.Editing;
 using Glasstake.Editing.Privacy;
+using Glasstake.Editing.Style;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -102,26 +103,34 @@ public sealed class RecorderTools(RecordingSession session, ILogger<RecorderTool
         ];
     }
 
-    [McpServerTool(Name = "export"), Description("Exports a finished recording to a file: gif, apng or mp4 (H.264 through Windows, nothing to install). The result has a privacyWarning when the recording was not scanned with scan_privacy or still shows private data; tell the user before the file is shared.")]
+    [McpServerTool(Name = "export"), Description("Exports a finished recording to a file: gif, apng or mp4 (H.264 through Windows, nothing to install). A preset picks format, size, frame rate and quality for a use (youtube, help-center, email, gif-docs); maxWidth/maxHeight/framerate/bitrateKbps override it. The recording's look (background, padding, corners, shadow; see get_style/set_style) is applied unless applyStyle=false. The result has a privacyWarning when the recording was not scanned with scan_privacy or still shows private data; tell the user before the file is shared.")]
     public async Task<ExportInfo> Export(
         [Description("Recording id from stop_recording. Default: the newest recording, also one the user made in Glasstake Studio.")] string? recordingId = null,
-        [Description("One of: gif, apng, mp4.")] string format = "gif",
+        [Description("One of: gif, apng, mp4. Default: the preset's format, else gif.")] string? format = null,
         [Description("Full output file path. Default: Videos\\Glasstake\\<recording id>.<extension>.")] string? outputPath = null,
         [Description("Replace the file if it already exists.")] bool overwrite = false,
+        [Description("One of: youtube (MP4 up to 1920x1080, 30 fps, 8 Mbit/s), help-center (MP4 up to 1280x720, 30 fps, 2.5 Mbit/s), email (MP4 up to 854x480, 15 fps, 0.6 Mbit/s), gif-docs (GIF up to 800x600, 10 fps). Frames are scaled down to fit, never up.")] string? preset = null,
+        [Description("Scale down to at most this width in pixels (keeps the aspect ratio, never scales up).")] int? maxWidth = null,
+        [Description("Scale down to at most this height in pixels.")] int? maxHeight = null,
+        [Description("Frames per second, 1 to 60. MP4: the constant frame rate. GIF/APNG: frames shorter than 1/framerate are merged (smaller file).")] int? framerate = null,
+        [Description("MP4 only: average bitrate in kbit/s, 100 to 100000. Default: the preset's, else picked from the size.")] int? bitrateKbps = null,
+        [Description("Apply the recording's look (style.json of its shot list or recording). false exports the frames as filmed.")] bool applyStyle = true,
         CancellationToken cancellationToken = default)
     {
         var project = session.Get(recordingId);
-        ExportFormat type;
+        ExportSettings settings;
 
         try
         {
-            type = RecordingExport.Parse(format);
+            settings = ExportChoices.Resolve(preset, format == null ? null : RecordingExport.Parse(format), maxWidth, maxHeight, framerate, bitrateKbps);
         }
         catch (ArgumentException ex)
         {
             throw new McpException(ex.Message);
         }
 
+        var type = settings.Format;
+        var style = applyStyle ? StyleLocation.Of(project).Load() : null;
         var path = Path.GetFullPath(outputPath ?? RecordingExport.DefaultPath(project, type));
 
         if (string.IsNullOrEmpty(Path.GetExtension(path)))
@@ -131,10 +140,12 @@ public sealed class RecorderTools(RecordingSession session, ILogger<RecorderTool
             throw new McpException($"'{path}' already exists. Pass overwrite=true or choose another outputPath.");
 
         logger.LogInformation("Exporting {Id} as {Format} to {Path}", project.Id, type, path);
+        ExportRequest request;
 
         try
         {
-            await RecordingExport.ExportAsync(project, type, path, null, cancellationToken);
+            request = RecordingExport.RequestFor(project, settings, style, path);
+            await Exporter.ExportAsync(request, null, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -146,7 +157,9 @@ public sealed class RecorderTools(RecordingSession session, ILogger<RecorderTool
             throw new McpException("Export failed: " + ex.Message, ex);
         }
 
-        return new ExportInfo(path, new FileInfo(path).Length, type.ToString().ToLowerInvariant(), project.Frames.Count, Timeline.Duration(project.Frames), PrivacyWarning(project));
+        var (width, height) = settings.Format == ExportFormat.Mp4 ? (request.OutputSize.Width & ~1, request.OutputSize.Height & ~1) : request.OutputSize;
+        return new ExportInfo(path, new FileInfo(path).Length, type.ToString().ToLowerInvariant(), request.Frames.Count, Timeline.Duration(project.Frames), PrivacyWarning(project),
+            width, height, ExportPresets.Find(preset)?.Id, style != null);
     }
 
     /// <summary>
@@ -302,4 +315,6 @@ public sealed record RecordingInfo(string RecordingId, int Frames, int DurationM
 public sealed record RecordingListItem(string RecordingId, DateTime Created, int Frames, int DurationMs, int Width, int Height, string? SourceId, bool InUse);
 
 /// <param name="PrivacyWarning">Set when the recording was not scanned for private data, or a scan found data that is still visible.</param>
-public sealed record ExportInfo(string Path, long Bytes, string Format, int Frames, int DurationMs, string? PrivacyWarning = null);
+/// <param name="Frames">Frames written (GIF/APNG with a framerate merge short frames).</param>
+/// <param name="Styled">Whether the recording's look (style.json) was applied.</param>
+public sealed record ExportInfo(string Path, long Bytes, string Format, int Frames, int DurationMs, string? PrivacyWarning = null, int Width = 0, int Height = 0, string? Preset = null, bool Styled = false);
