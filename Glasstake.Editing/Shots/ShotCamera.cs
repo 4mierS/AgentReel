@@ -37,11 +37,15 @@ public sealed class ShotCamera(ICaptureService capture, ShotList list, FilmOptio
 
     private readonly Stopwatch _watch = new();
     private readonly Dictionary<string, (long Start, long End, Box? Element)> _times = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Box> _dialogs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, StepResult> _results = new(StringComparer.Ordinal);
 
     //Where the app's windows were when the last step started: a step may close the dialog it works in (Save) before
     //its element can be placed.
     private Dictionary<string, System.Windows.Rect> _windowsAtStart = [];
+
+    //The visible frames (without the invisible resize borders) of the app's dialogs when the last step started.
+    private Dictionary<string, System.Windows.Rect> _framesAtStart = [];
 
     private CaptureRun? _run;
     private IntPtr _window;
@@ -94,7 +98,10 @@ public sealed class ShotCamera(ICaptureService capture, ShotList list, FilmOptio
         _times[step.Id] = (Now(), -1, null);
 
         if (step.Action != ShotAction.Launch && Recording == null)
-            _windowsAtStart = Windows();
+        {
+            _framesAtStart = [];
+            _windowsAtStart = Windows(_framesAtStart);
+        }
     }
 
     public Task OnStepEnd(ShotStep step, StepResult result, CancellationToken token)
@@ -102,6 +109,10 @@ public sealed class ShotCamera(ICaptureService capture, ShotList list, FilmOptio
         var start = _times.TryGetValue(step.Id, out var time) ? time.Start : Now();
         _times[step.Id] = (start, Now(), ElementBox(result));
         _results[step.Id] = result;
+
+        if (DialogBox(step, result) is { } dialog)
+            _dialogs[step.Id] = dialog;
+
         return Task.CompletedTask;
     }
 
@@ -127,7 +138,7 @@ public sealed class ShotCamera(ICaptureService capture, ShotList list, FilmOptio
             var from = Math.Clamp((int)(start - offset), 0, duration);
             var to = Math.Clamp((int)((end < 0 ? start : end) - offset), from, duration);
 
-            steps.Add(new TakeStep(step.Id, step.Action, result.Status, from, to, element, result.Drift, step.Caption, result.Error));
+            steps.Add(new TakeStep(step.Id, step.Action, result.Status, from, to, element, result.Drift, step.Caption, result.Error, _dialogs.TryGetValue(step.Id, out var dialog) ? dialog : null));
         }
 
         Take = new ShotTake(list.Name, DateTime.Now, _region, steps);
@@ -179,21 +190,72 @@ public sealed class ShotCamera(ICaptureService capture, ShotList list, FilmOptio
     }
 
     /// <summary>
-    /// The app's windows by title, dialogs included (UIA may list owned windows under their owner).
+    /// The dialog the step's element is in, in recording pixels, at the moment the step's guide screenshot shows:
+    /// before a click (where it was when the step started; the click may close it), after anything else (only if it is
+    /// still open). Null for the main window.
     /// </summary>
-    private Dictionary<string, System.Windows.Rect> Windows()
+    private Box? DialogBox(ShotStep step, StepResult result)
+    {
+        if (result.Element is not { } element || Recording != null || _window == IntPtr.Zero)
+            return null;
+
+        try
+        {
+            var main = AutomationElement.FromHandle(_window).Current.Name ?? "";
+
+            if (string.Equals(element.WindowTitle, main, StringComparison.Ordinal))
+                return null;
+
+            Dictionary<string, System.Windows.Rect> frames;
+
+            if (Guides.Guide.ShotOf(step.Action) == Guides.GuideShot.Before)
+                frames = _framesAtStart;
+            else
+                Windows(frames = []);
+
+            if (!frames.TryGetValue(element.WindowTitle, out var frame) || frame.IsEmpty)
+                return null;
+
+            var box = new Box((int)Math.Round(frame.X) - _region.X, (int)Math.Round(frame.Y) - _region.Y, (int)Math.Round(frame.Width), (int)Math.Round(frame.Height));
+
+            //The main window under another title (it renamed itself): not a dialog.
+            return box.Width >= _region.Width && box.Height >= _region.Height ? null : box;
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The app's windows by title, dialogs included (UIA may list owned windows under their owner). With
+    /// <paramref name="frames"/>, also the visible frame of each window (DWM's, without the invisible resize borders
+    /// that show what is behind the window), taken now because a dialog may be gone when it is needed.
+    /// </summary>
+    private Dictionary<string, System.Windows.Rect> Windows(Dictionary<string, System.Windows.Rect>? frames = null)
     {
         var windows = new Dictionary<string, System.Windows.Rect>(StringComparer.Ordinal);
         var isWindow = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window);
+
+        void Add(AutomationElement window)
+        {
+            var name = window.Current.Name ?? "";
+            var bounds = window.Current.BoundingRectangle;
+
+            if (!windows.TryAdd(name, bounds) || frames == null)
+                return;
+
+            frames.TryAdd(name, VisibleFrame(new IntPtr(window.Current.NativeWindowHandle)) ?? bounds);
+        }
 
         try
         {
             foreach (var top in new Uia(_processId).TopWindows())
             {
-                windows.TryAdd(top.Current.Name ?? "", top.Current.BoundingRectangle);
+                Add(top);
 
                 foreach (AutomationElement dialog in top.FindAll(TreeScope.Descendants, isWindow))
-                    windows.TryAdd(dialog.Current.Name ?? "", dialog.Current.BoundingRectangle);
+                    Add(dialog);
             }
         }
         catch (ElementNotAvailableException)
@@ -257,6 +319,31 @@ public sealed class ShotCamera(ICaptureService capture, ShotList list, FilmOptio
 
         return new Int32Rect(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
     }
+
+    /// <summary>
+    /// The window's frame as it shows on screen, in physical pixels (DWMWA_EXTENDED_FRAME_BOUNDS); null when DWM has none.
+    /// </summary>
+    private static System.Windows.Rect? VisibleFrame(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || DwmGetWindowAttribute(hwnd, DwmExtendedFrameBounds, out var rect, Marshal.SizeOf<NativeRect>()) != 0 || rect.Right <= rect.Left || rect.Bottom <= rect.Top)
+            return null;
+
+        return new System.Windows.Rect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
+    }
+
+    private const int DwmExtendedFrameBounds = 9;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out NativeRect value, int size);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);

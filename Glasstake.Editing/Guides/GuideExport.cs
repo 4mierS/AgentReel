@@ -81,7 +81,16 @@ public static class GuideExport
                 continue;
             }
 
-            shots.Add((step, GuidePixels.Load(FrameAt(source.Frames, range.StartMs).Path)));
+            var pixels = GuidePixels.Load(FrameAt(source.Frames, range.StartMs).Path);
+            var shot = step;
+
+            if (step.Dialog is { } dialog && CropArea(dialog, pixels.Width, pixels.Height) is { } area)
+            {
+                pixels = pixels.Crop(area.X, area.Y, area.Width, area.Height, options.DialogMargin, DialogBackground);
+                shot = step with { Element = step.Element is { } e ? new Glasstake.Direct.Box(e.X - area.X + options.DialogMargin, e.Y - area.Y + options.DialogMargin, e.Width, e.Height) : null };
+            }
+
+            shots.Add((shot, pixels));
             steps.Add(step);
         }
 
@@ -117,6 +126,26 @@ public static class GuideExport
             changed.Add(Guide.FileName);
 
         return new GuideResult(path, guide, images, changed, removed, redacted, open, warning);
+    }
+
+    /// <summary>
+    /// Around a cropped dialog: a light neutral gray, like a Windows 11 background.
+    /// </summary>
+    public static readonly System.Windows.Media.Color DialogBackground = System.Windows.Media.Color.FromRgb(0xF3, 0xF3, 0xF3);
+
+    /// <summary>
+    /// The part of the frame a dialog screenshot shows: the dialog clipped to the frame. Null when nothing of it is in
+    /// the frame, or when it covers nearly all of it (then it is the main window under another title, not a dialog).
+    /// </summary>
+    public static Glasstake.Direct.Box? CropArea(Glasstake.Direct.Box dialog, int width, int height)
+    {
+        var left = Math.Clamp(dialog.X, 0, width);
+        var top = Math.Clamp(dialog.Y, 0, height);
+        var right = Math.Clamp(dialog.X + dialog.Width, left, width);
+        var bottom = Math.Clamp(dialog.Y + dialog.Height, top, height);
+        var area = (long)(right - left) * (bottom - top);
+
+        return area <= 0 || area >= 0.9 * width * height ? null : new Glasstake.Direct.Box(left, top, right - left, bottom - top);
     }
 
     /// <summary>
