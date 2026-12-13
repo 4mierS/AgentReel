@@ -796,4 +796,98 @@
   <data name="PromptExport" xml:space="preserve">
     <value>Exportiere „{0}“ als MP4</value>
   </data>
+  <!-- A1: look (background and frame) and export presets. -->
+  <data name="LookSection" xml:space="preserve">
+    <value>AUSSEHEN</value>
+  </data>
+  <data name="LookHint" xml:space="preserve">
+    <value>Das Fenster auf einem Hintergrund mit Rand, runden Ecken und Schatten. Wird beim Exportieren angewendet; die Aufnahme bleibt, wie sie gefilmt wurde.</value>
+  </data>
+  <data name="LookOn" xml:space="preserve">
+    <value>Hintergrund und Rahmen</value>
+  </data>
+  <data name="LookBackground" xml:space="preserve">
+    <value>Hintergrund</value>
+  </data>
+  <data name="LookPadding" xml:space="preserve">
+    <value>Rand</value>
+  </data>
+  <data name="LookCorners" xml:space="preserve">
+    <value>Ecken</value>
+  </data>
+  <data name="LookShadow" xml:space="preserve">
+    <value>Schatten</value>
+  </data>
+  <data name="LookShape" xml:space="preserve">
+    <value>Form</value>
+  </data>
+  <data name="LookShapeWindow" xml:space="preserve">
+    <value>Wie das Fenster</value>
+  </data>
+  <data name="LookPixels" xml:space="preserve">
+    <value>{0} px</value>
+  </data>
+  <data name="LookPercent" xml:space="preserve">
+    <value>{0} %</value>
+  </data>
+  <data name="LookSavedShotList" xml:space="preserve">
+    <value>Gespeichert mit der Shot-Liste „{0}“: Jeder Nachdreh bekommt dieses Aussehen.</value>
+  </data>
+  <data name="LookSavedRecording" xml:space="preserve">
+    <value>Gespeichert mit dieser Aufnahme und allen ihren Versionen.</value>
+  </data>
+  <data name="LookSaveFailed" xml:space="preserve">
+    <value>Das Aussehen ließ sich nicht speichern</value>
+  </data>
+  <data name="LookBackgroundIndigo" xml:space="preserve">
+    <value>Indigo</value>
+  </data>
+  <data name="LookBackgroundOcean" xml:space="preserve">
+    <value>Ozean</value>
+  </data>
+  <data name="LookBackgroundSunset" xml:space="preserve">
+    <value>Sonnenuntergang</value>
+  </data>
+  <data name="LookBackgroundMint" xml:space="preserve">
+    <value>Minze</value>
+  </data>
+  <data name="LookBackgroundLight" xml:space="preserve">
+    <value>Hell</value>
+  </data>
+  <data name="LookBackgroundDark" xml:space="preserve">
+    <value>Dunkel</value>
+  </data>
+  <data name="LookBackgroundWhite" xml:space="preserve">
+    <value>Weiß</value>
+  </data>
+  <data name="LookBackgroundBlack" xml:space="preserve">
+    <value>Schwarz</value>
+  </data>
+  <data name="LookBackgroundCustom" xml:space="preserve">
+    <value>Eigene ({0})</value>
+  </data>
+  <data name="ExportPresetTip" xml:space="preserve">
+    <value>Wofür du exportierst: Format, Größe, Bildrate und Qualität</value>
+  </data>
+  <data name="ExportPresetAny" xml:space="preserve">
+    <value>Beliebiges Format, volle Größe</value>
+  </data>
+  <data name="ExportPresetYouTube" xml:space="preserve">
+    <value>YouTube (1080p MP4)</value>
+  </data>
+  <data name="ExportPresetHelpCenter" xml:space="preserve">
+    <value>Hilfe-Center (720p MP4)</value>
+  </data>
+  <data name="ExportPresetEmail" xml:space="preserve">
+    <value>Klein für E-Mail (MP4)</value>
+  </data>
+  <data name="ExportPresetGifDocs" xml:space="preserve">
+    <value>GIF für Doku</value>
+  </data>
+  <data name="ExportFilterMp4" xml:space="preserve">
+    <value>MP4-Video (*.mp4)|*.mp4</value>
+  </data>
+  <data name="ExportFilterGif" xml:space="preserve">
+    <value>GIF-Animation (*.gif)|*.gif</value>
+  </data>
 </root>

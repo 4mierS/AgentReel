@@ -266,6 +266,7 @@ public partial class EditorWindow : FluentWindow
         _pickedStep = null;
         _draftAnchor = null;
         FillShotEdits();
+        FillLook(project);
 
         _frames = new FrameCache(48, Math.Min(DecodeLimit, Math.Max(1, project.Width)));
         StageCanvas.Width = Layer.Width = Math.Max(1, project.Width);
@@ -1436,19 +1437,22 @@ public partial class EditorWindow : FluentWindow
         var folder = Path.GetDirectoryName(RecordingExport.DefaultPath(recording, Glasstake.Export.ExportFormat.Gif))!;
         Directory.CreateDirectory(folder);
 
+        //A preset fixes the format, so the dialog offers only that one.
+        var preset = Glasstake.Export.ExportPresets.Find((ExportPresetBox.SelectedItem as ComboBoxItem)?.Tag as string);
+
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
             Title = Strings.ExportTitle,
             FileName = recording.Id,
             InitialDirectory = folder,
-            Filter = Strings.ExportFilter,
+            Filter = preset == null ? Strings.ExportFilter : preset.Settings.Format == Glasstake.Export.ExportFormat.Mp4 ? Strings.ExportFilterMp4 : Strings.ExportFilterGif,
             AddExtension = true
         };
 
         if (dialog.ShowDialog(this) != true)
             return;
 
-        var format = dialog.FilterIndex switch
+        var format = preset?.Settings.Format ?? dialog.FilterIndex switch
         {
             2 => Glasstake.Export.ExportFormat.Mp4,
             3 => Glasstake.Export.ExportFormat.Apng,
@@ -1460,7 +1464,9 @@ public partial class EditorWindow : FluentWindow
 
         try
         {
-            await RecordingExport.ExportAsync(recording, format, dialog.FileName);
+            //The look from the LOOK panel (style.json), painted on the way out; the recording stays as filmed.
+            var style = Glasstake.Editing.Style.StyleLocation.Of(recording).Load();
+            await RecordingExport.ExportAsync(recording, preset?.Settings ?? new Glasstake.Export.ExportSettings(format), style, dialog.FileName);
             Notify(Strings.ExportDone, dialog.FileName, ControlAppearance.Success);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException or NotSupportedException or System.Runtime.InteropServices.COMException)
