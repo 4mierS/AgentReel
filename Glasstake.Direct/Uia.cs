@@ -363,6 +363,10 @@ public sealed class Uia(int processId)
             var pattern = (ValuePattern)value;
             pattern.SetValue(text);
 
+            //A password field does not give its value back (and must not): nothing to compare.
+            if (live.Element.Current.IsPassword)
+                return;
+
             //SetValue also gives the field the keyboard focus, so keys pressed on the real keyboard during a run land
             //in it. Reading the value back catches that (and fields that reformat their input) instead of filming it.
             Thread.Sleep(100);

@@ -11,6 +11,8 @@ using Glasstake.Editing;
 using Glasstake.Editing.Guides;
 using Glasstake.Editing.Privacy;
 using Glasstake.Editing.Shots;
+using Glasstake.Editing.Style;
+using Glasstake.Export;
 
 namespace Glasstake.Cli;
 
@@ -30,7 +32,10 @@ public static class Program
     private const string Usage = """
         glasstake <command> <shot list folder> [options]
         glasstake check [<registry>] [options]
-        glasstake publish [<registry>] [options]   (re-shot videos into the docs repository; see publish --help)
+        glasstake approve|reject <video>... [options]   (decide on a re-shot version; see approve --help)
+        glasstake status [<registry>] [options]          (check results and approvals; see status --help)
+        glasstake connect [--server <exe>]               (register the MCP server with Claude Code and Claude Desktop)
+        glasstake publish [<registry>] [options]   (approved videos into the docs repository; see publish --help)
 
         Commands:
           baseline   Play the shot list and store where each element is (and a picture of it) as the baseline, plus a
@@ -59,6 +64,11 @@ public static class Program
           --video <id>         check: only this video (repeat for more).
           --reshoot            check: re-shoot the changed videos; the new versions wait for approval (nothing is
                                published). Each is exported to <out>/<id>/<id>.mp4, its guide to <out>/<id>/guide/.
+          --preset <name>      film/reshoot --export, check --reshoot: export preset youtube, help-center, email or
+                               gif-docs (check: an MP4 preset sets <id>.mp4; gif-docs adds <id>.gif for publish.gif).
+                               The look (style.json) is always applied.
+          --state <file>       check --reshoot: the approval state the new versions are added to (default:
+                               glasstake.state.json next to the registry; see docs/approval.md).
 
         Exit codes: 0 fine, 1 error, 2 needs review (drift, missing steps, dropped edits; check: any video not unchanged).
         """;
@@ -81,6 +91,8 @@ public static class Program
     internal static async Task<int> RunAsync(string[] args)
     {
         if (args.Length >= 1 && args[0].Equals("publish", StringComparison.OrdinalIgnoreCase)) return await PublishCommand.RunAsync(args[1..]);
+        if (args.Length >= 1 && args[0].Equals("connect", StringComparison.OrdinalIgnoreCase)) return ConnectCommand.Run(args[1..]);
+        if (args.Length >= 1 && args[0].ToLowerInvariant() is "approve" or "reject" or "status") return ApprovalCommand.Run(args[0].ToLowerInvariant(), args[1..]);
         if (args.Length >= 1 && args[0].Equals("check", StringComparison.OrdinalIgnoreCase))
         {
             //The registry is optional: glasstake.json in the current folder.
@@ -103,10 +115,12 @@ public static class Program
         var folder = Path.GetFullPath(args[1]);
         var options = Options.Parse(args.Skip(2).ToArray());
 
-        if (options.Reshoot || options.Videos.Count > 0)
-            throw new ArgumentException("--reshoot and --video belong to 'glasstake check'.");
+        if (options.Reshoot || options.Videos.Count > 0 || options.State != null)
+            throw new ArgumentException("--reshoot, --video and --state belong to 'glasstake check'.");
 
         Culture(options.Language);
+
+        CheckPreset(options, command is "film" or "reshoot" && options.Export != null);
 
         if (options.Guide != null && command != "reshoot")
             throw new ArgumentException("--guide belongs to 'glasstake reshoot'; 'glasstake guide' takes --out.");
@@ -280,6 +294,11 @@ public static class Program
         //Fails early on a bad --language rather than after the re-shoots.
         Culture(options.Language);
 
+        if (options.State != null && !options.Reshoot)
+            throw new ArgumentException("--state needs --reshoot: only re-shot versions wait for approval.");
+
+        CheckPreset(options, options.Reshoot);
+
         var registry = VideoRegistry.Load(path ?? Directory.GetCurrentDirectory());
         var output = CheckFolder(registry, options);
 
@@ -324,7 +343,31 @@ public static class Program
         Console.WriteLine($"Result: {Path.Combine(output, CheckResult.MarkdownFile)}");
         Summary(result.ToMarkdown());
 
+        if (options.Reshoot)
+            AddApprovals(registry, result, output, options);
+
         return result.ExitCode;
+    }
+
+    /// <summary>
+    /// Adds the re-shot versions to the approval state (pending, or approved by a video's auto rule) and shows what
+    /// waits for whom.
+    /// </summary>
+    internal static void AddApprovals(VideoRegistry registry, CheckResult result, string output, Options options)
+    {
+        var path = ApprovalCommand.StatePath(registry, options.State);
+        var state = Approvals.Add(ApprovalFile.Load(path), registry, result, output, DateTime.Now);
+        state.Save(path);
+
+        var items = Approvals.Release(registry, state, output);
+
+        foreach (var entry in result.Videos.Where(w => w.Reshoot?.State == PendingVersion.Pending).Select(s => state[s.Id]!))
+            Console.WriteLine(entry.State == ApprovalState.Approved
+                ? $"  {entry.Id}: {entry.Describe()}."
+                : $"  {entry.Id}: waits for approval{(entry.Auto == null ? "" : $" ({entry.Auto})")}. Review it ({entry.Review.Studio ?? entry.Export}), then: glasstake approve {entry.Id}");
+
+        Console.WriteLine($"Approval state: {path}");
+        Summary(Approvals.ToMarkdown(items));
     }
 
     /// <summary>
@@ -359,8 +402,13 @@ public static class Program
                 Directory.CreateDirectory(videoOut);
                 File.WriteAllText(Path.Combine(videoOut, "reshoot.txt"), shot.Summary);
 
+                //The MP4 always; a GIF preset (gif-docs) adds <id>.gif, which publish puts at publish.gif.
                 var export = Path.Combine(videoOut, video.Id + ".mp4");
-                await RecordingExport.ExportAsync(shot.Version, RecordingExport.Parse(".mp4"), export);
+                var preset = ExportPresets.Find(options.Preset);
+                await ExportFileAsync(shot.Version, export, preset?.Settings.Format == ExportFormat.Mp4 ? preset.Id : null);
+
+                if (preset?.Settings.Format == ExportFormat.Gif)
+                    await ExportFileAsync(shot.Version, Path.Combine(videoOut, video.Id + ".gif"), preset.Id);
 
                 var clean = shot.Film.Take.Steps.All(a => a.Played) && shot.Edits.Dropped.Count == 0;
                 var privacy = await ScanPrivacyAsync(shot.Version);
@@ -425,11 +473,31 @@ public static class Program
             return;
 
         var path = Path.GetFullPath(options.Export);
-        var format = RecordingExport.Parse(Path.GetExtension(path));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
-        await RecordingExport.ExportAsync(recording, format, path);
+        await ExportFileAsync(recording, path, options.Preset);
         Console.WriteLine($"Exported: {path}");
+    }
+
+    /// <summary>
+    /// Exports with the recording's look (style.json) and an export preset (youtube, help-center, email, gif-docs) or
+    /// the defaults. The file's extension decides the format.
+    /// </summary>
+    internal static Task ExportFileAsync(Recording recording, string path, string? preset) =>
+        RecordingExport.ExportAsync(recording, ExportChoices.Resolve(preset, RecordingExport.Parse(Path.GetExtension(path))), StyleLocation.Of(recording).Load(), path);
+
+    /// <summary>
+    /// The preset's id, after checking it exists; refused where nothing is exported.
+    /// </summary>
+    internal static void CheckPreset(Options options, bool exports)
+    {
+        if (options.Preset == null)
+            return;
+
+        if (!exports)
+            throw new ArgumentException("--preset belongs to film/reshoot with --export, and check --reshoot.");
+
+        _ = ExportChoices.Resolve(options.Preset);
     }
 
     private static (string Relative, string Full) OutFolder(string folder, Options options)
@@ -469,7 +537,7 @@ public static class Program
     /// <summary>
     /// Appends Markdown to the GitHub Actions job summary, when running there.
     /// </summary>
-    private static void Summary(string markdown)
+    internal static void Summary(string markdown)
     {
         var path = WriteJobSummary ? Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY") : null;
 
@@ -494,6 +562,16 @@ internal sealed record Options(string? App, string? Arguments, string? Out, stri
     /// check: re-shoot the changed videos.
     /// </summary>
     public bool Reshoot { get; init; }
+
+    /// <summary>
+    /// film/reshoot --export, check --reshoot: the export preset.
+    /// </summary>
+    public string? Preset { get; init; }
+
+    /// <summary>
+    /// check --reshoot: the approval state file.
+    /// </summary>
+    public string? State { get; init; }
 
     /// <summary>
     /// check: only these video ids.
@@ -526,6 +604,8 @@ internal sealed record Options(string? App, string? Arguments, string? Out, stri
                 "--video" => options with { Videos = [.. options.Videos, value] },
                 "--guide" => options with { Guide = value },
                 "--language" => options with { Language = value },
+                "--state" => options with { State = value },
+                "--preset" => options with { Preset = value },
                 _ => throw new ArgumentException($"Unknown option '{args[i]}'.")
             };
 

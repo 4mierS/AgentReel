@@ -93,6 +93,9 @@ public sealed record ShotList
 
         ValidateSetup();
 
+        if (SecretRules.Problem(this) is { } secrets)
+            throw new InvalidDataException(secrets);
+
         if (Window is { } window && (window.Width is <= 0 or > WindowSize.Max || window.Height is <= 0 or > WindowSize.Max || window.Dpi is < 48 or > 960))
             throw new InvalidDataException($"window must have a width and height between 1 and {WindowSize.Max} px and a dpi between 48 and 960.");
     }
