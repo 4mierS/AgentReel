@@ -20,5 +20,6 @@
     <ProjectReference Include="..\Glasstake.Direct\Glasstake.Direct.csproj" />
     <ProjectReference Include="..\Glasstake.Editing\Glasstake.Editing.csproj" />
     <ProjectReference Include="..\Glasstake.Export\Glasstake.Export.csproj" />
+    <ProjectReference Include="..\Glasstake.Publish\Glasstake.Publish.csproj" />
   </ItemGroup>
 </Project>

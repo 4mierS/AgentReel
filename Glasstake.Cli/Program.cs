@@ -68,6 +68,7 @@ public static class Program
 
     internal static async Task<int> RunAsync(string[] args)
     {
+        if (args.Length >= 1 && args[0].Equals("publish", StringComparison.OrdinalIgnoreCase)) return await PublishCommand.RunAsync(args[1..]);
         if (args.Length >= 1 && args[0].Equals("check", StringComparison.OrdinalIgnoreCase))
         {
             //The registry is optional: glasstake.json in the current folder.
