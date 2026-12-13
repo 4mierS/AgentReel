@@ -30,7 +30,9 @@ public static class Program
     private const string Usage = """
         glasstake <command> <shot list folder> [options]
         glasstake check [<registry>] [options]
-        glasstake publish [<registry>] [options]   (re-shot videos into the docs repository; see publish --help)
+        glasstake approve|reject <video>... [options]   (decide on a re-shot version; see approve --help)
+        glasstake status [<registry>] [options]          (check results and approvals; see status --help)
+        glasstake publish [<registry>] [options]   (approved videos into the docs repository; see publish --help)
 
         Commands:
           baseline   Play the shot list and store where each element is (and a picture of it) as the baseline, plus a
@@ -59,6 +61,8 @@ public static class Program
           --video <id>         check: only this video (repeat for more).
           --reshoot            check: re-shoot the changed videos; the new versions wait for approval (nothing is
                                published). Each is exported to <out>/<id>/<id>.mp4, its guide to <out>/<id>/guide/.
+          --state <file>       check --reshoot: the approval state the new versions are added to (default:
+                               glasstake.state.json next to the registry; see docs/approval.md).
 
         Exit codes: 0 fine, 1 error, 2 needs review (drift, missing steps, dropped edits; check: any video not unchanged).
         """;
@@ -81,6 +85,7 @@ public static class Program
     internal static async Task<int> RunAsync(string[] args)
     {
         if (args.Length >= 1 && args[0].Equals("publish", StringComparison.OrdinalIgnoreCase)) return await PublishCommand.RunAsync(args[1..]);
+        if (args.Length >= 1 && args[0].ToLowerInvariant() is "approve" or "reject" or "status") return ApprovalCommand.Run(args[0].ToLowerInvariant(), args[1..]);
         if (args.Length >= 1 && args[0].Equals("check", StringComparison.OrdinalIgnoreCase))
         {
             //The registry is optional: glasstake.json in the current folder.
@@ -103,8 +108,8 @@ public static class Program
         var folder = Path.GetFullPath(args[1]);
         var options = Options.Parse(args.Skip(2).ToArray());
 
-        if (options.Reshoot || options.Videos.Count > 0)
-            throw new ArgumentException("--reshoot and --video belong to 'glasstake check'.");
+        if (options.Reshoot || options.Videos.Count > 0 || options.State != null)
+            throw new ArgumentException("--reshoot, --video and --state belong to 'glasstake check'.");
 
         Culture(options.Language);
 
@@ -280,6 +285,9 @@ public static class Program
         //Fails early on a bad --language rather than after the re-shoots.
         Culture(options.Language);
 
+        if (options.State != null && !options.Reshoot)
+            throw new ArgumentException("--state needs --reshoot: only re-shot versions wait for approval.");
+
         var registry = VideoRegistry.Load(path ?? Directory.GetCurrentDirectory());
         var output = CheckFolder(registry, options);
 
@@ -324,7 +332,31 @@ public static class Program
         Console.WriteLine($"Result: {Path.Combine(output, CheckResult.MarkdownFile)}");
         Summary(result.ToMarkdown());
 
+        if (options.Reshoot)
+            AddApprovals(registry, result, output, options);
+
         return result.ExitCode;
+    }
+
+    /// <summary>
+    /// Adds the re-shot versions to the approval state (pending, or approved by a video's auto rule) and shows what
+    /// waits for whom.
+    /// </summary>
+    internal static void AddApprovals(VideoRegistry registry, CheckResult result, string output, Options options)
+    {
+        var path = ApprovalCommand.StatePath(registry, options.State);
+        var state = Approvals.Add(ApprovalFile.Load(path), registry, result, output, DateTime.Now);
+        state.Save(path);
+
+        var items = Approvals.Release(registry, state, output);
+
+        foreach (var entry in result.Videos.Where(w => w.Reshoot?.State == PendingVersion.Pending).Select(s => state[s.Id]!))
+            Console.WriteLine(entry.State == ApprovalState.Approved
+                ? $"  {entry.Id}: {entry.Describe()}."
+                : $"  {entry.Id}: waits for approval{(entry.Auto == null ? "" : $" ({entry.Auto})")}. Review it ({entry.Review.Studio ?? entry.Export}), then: glasstake approve {entry.Id}");
+
+        Console.WriteLine($"Approval state: {path}");
+        Summary(Approvals.ToMarkdown(items));
     }
 
     /// <summary>
@@ -469,7 +501,7 @@ public static class Program
     /// <summary>
     /// Appends Markdown to the GitHub Actions job summary, when running there.
     /// </summary>
-    private static void Summary(string markdown)
+    internal static void Summary(string markdown)
     {
         var path = WriteJobSummary ? Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY") : null;
 
@@ -494,6 +526,11 @@ internal sealed record Options(string? App, string? Arguments, string? Out, stri
     /// check: re-shoot the changed videos.
     /// </summary>
     public bool Reshoot { get; init; }
+
+    /// <summary>
+    /// check --reshoot: the approval state file.
+    /// </summary>
+    public string? State { get; init; }
 
     /// <summary>
     /// check: only these video ids.
@@ -526,6 +563,7 @@ internal sealed record Options(string? App, string? Arguments, string? Out, stri
                 "--video" => options with { Videos = [.. options.Videos, value] },
                 "--guide" => options with { Guide = value },
                 "--language" => options with { Language = value },
+                "--state" => options with { State = value },
                 _ => throw new ArgumentException($"Unknown option '{args[i]}'.")
             };
 
