@@ -67,7 +67,7 @@ public sealed class VisualCheck : IVideoCheck
             };
 
             if (reason is var (kind, note))
-                reasons.Add(new CheckReason(Name, VideoStatus.Changed, kind, note, step.StepId));
+                reasons.Add(new CheckReason(Name, VideoStatus.Changed, kind, note, step.StepId, step.Status == VisualStatus.Changed ? step.Regions : null));
         }
 
         return reasons;

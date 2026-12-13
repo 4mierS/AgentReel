@@ -235,7 +235,7 @@ public static class Approvals
                 shot.Folder,
                 shot.Export == null ? null : Path.GetFullPath(Path.Combine(checkFolder, shot.Export)),
                 shot.Guide?.Path == null ? null : Path.GetFullPath(Path.Combine(checkFolder, shot.Guide.Path)),
-                video.Reasons.Where(w => w.Effect != VideoStatus.Unchanged).Select(s => (s.StepId == null ? "" : $"{s.StepId} ") + $"{s.Kind}: {s.Note}").ToList(),
+                video.Changes.Select(s => s.Describe(false)).ToList(),
                 score.Score,
                 threshold,
                 shot.Clean,

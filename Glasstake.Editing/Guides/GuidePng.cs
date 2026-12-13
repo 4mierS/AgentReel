@@ -33,6 +33,28 @@ public sealed class GuidePixels(int width, int height, byte[] pixels)
     public GuidePixels Copy() => new(Width, Height, (byte[])Pixels.Clone());
 
     /// <summary>
+    /// The part of the picture inside the rectangle (clipped to the picture), with <paramref name="margin"/> pixels of
+    /// <paramref name="background"/> around it. Only the rectangle's own pixels are kept, so what is around it in this
+    /// picture never shows.
+    /// </summary>
+    public GuidePixels Crop(int x, int y, int width, int height, int margin, Color background)
+    {
+        var left = Math.Clamp(x, 0, Width);
+        var top = Math.Clamp(y, 0, Height);
+        var right = Math.Clamp(x + width, left, Width);
+        var bottom = Math.Clamp(y + height, top, Height);
+        margin = Math.Max(0, margin);
+
+        var result = new GuidePixels(right - left + 2 * margin, bottom - top + 2 * margin, new byte[(right - left + 2 * margin) * (bottom - top + 2 * margin) * 4]);
+        result.Fill(0, 0, result.Width, result.Height, background);
+
+        for (var row = top; row < bottom; row++)
+            Array.Copy(Pixels, (row * Width + left) * 4, result.Pixels, ((row - top + margin) * result.Width + margin) * 4, (right - left) * 4);
+
+        return result;
+    }
+
+    /// <summary>
     /// An outline of <paramref name="thickness"/> pixels drawn outside the rectangle (so the element itself stays
     /// visible), clipped to the picture.
     /// </summary>
