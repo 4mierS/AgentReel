@@ -67,6 +67,11 @@ function Request([string]$json) {
     $server.StandardInput.Flush()
     $line = $server.StandardOutput.ReadLineAsync()
     if (-not $line.Wait(60000)) { throw 'FAILED: the MCP server did not answer within 60 s.' }
+    if ($null -eq $line.Result) {
+        $server.WaitForExit(10000) | Out-Null
+        $code = if ($server.HasExited) { $server.ExitCode } else { 'still running' }
+        throw "FAILED: the MCP server closed stdout (exit code $code). stderr:`n$($stderr.Result)"
+    }
     return $line.Result | ConvertFrom-Json
 }
 
