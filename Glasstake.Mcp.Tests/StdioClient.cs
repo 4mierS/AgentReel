@@ -326,18 +326,32 @@ internal sealed class StdioClient : IAsyncDisposable
         {
         }
 
-        using var cancel = new CancellationTokenSource(timeout);
+        var until = DateTime.UtcNow + timeout;
 
-        try
-        {
-            await _process.WaitForExitAsync(cancel.Token);
-            await Closed.WaitAsync(cancel.Token);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
+        if (!await ExitedAsync(timeout))
             return false;
+
+        var left = until - DateTime.UtcNow;
+        return await Task.WhenAny(Closed, Task.Delay(left > TimeSpan.Zero ? left : TimeSpan.Zero)) == Closed;
+    }
+
+    /// <summary>
+    /// Whether the server process exited within the time. Unlike WaitForExitAsync this does not also wait for the
+    /// redirected streams to close (a process that inherited them would hold them open).
+    /// </summary>
+    public async Task<bool> ExitedAsync(TimeSpan timeout)
+    {
+        var until = DateTime.UtcNow + timeout;
+
+        while (!_process.HasExited)
+        {
+            if (DateTime.UtcNow > until)
+                return false;
+
+            await Task.Delay(100);
         }
+
+        return true;
     }
 
     public async ValueTask DisposeAsync()

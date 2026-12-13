@@ -352,6 +352,7 @@ public sealed class StdioSampleAppTests
             var docs = DocsRepository.Create(Path.Combine(scratch.Root, "docs-remote"), Path.Combine(scratch.ShotLists, ListName), ListName);
 
             await StdioServerTests.AssertToolError(client, "publish", new JsonObject { ["registry"] = docs.Checkout, ["videoIds"] = new JsonArray("no-such-video") }, "no-such-video");
+            //The registry has a second video, so files given by hand need the video id.
             await StdioServerTests.AssertToolError(client, "publish", new JsonObject { ["registry"] = docs.Checkout, ["videoFile"] = mp4 }, "exactly one video");
 
             var unaccepted = StdioClient.Json(await client.CallOkAsync("publish", new JsonObject { ["registry"] = docs.Checkout, ["videoIds"] = new JsonArray(ListName), ["videoFile"] = mp4, ["guideFolder"] = guideFolder }));
@@ -402,7 +403,7 @@ public sealed class StdioSampleAppTests
             Assert.NotEmpty(SampleApps.StartedAfter(started));
 
             client.Process.StandardInput.Close();
-            await client.Process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
+            Assert.True(await client.ExitedAsync(TimeSpan.FromSeconds(20)), "The server kept running after stdin closed. stderr:\n" + client.Stderr);
 
             //The sample app is still open; the server's stdout must be closed all the same.
             Assert.NotEmpty(SampleApps.StartedAfter(started));
@@ -508,6 +509,12 @@ internal sealed record DocsRepository(string Bare, string Checkout)
                         ["gif"] = $"docs/videos/{videoId}.gif",
                         ["guide"] = $"docs/guides/{videoId}"
                     }
+                },
+                new JsonObject
+                {
+                    ["id"] = "other-video",
+                    ["shotList"] = Path.GetRelativePath(checkout, shotListFolder).Replace('\\', '/'),
+                    ["publish"] = new JsonObject { ["target"] = "docs-repo", ["path"] = "docs/videos/other-video.mp4" }
                 }
             }
         }.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
