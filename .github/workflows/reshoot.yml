@@ -1,17 +1,27 @@
 name: Reshoot
 
-# The evergreen-video recipe on a hosted runner: baseline and film the sample app's v1, then check drift and re-shoot
-# against v2 with the shot list's anchored edits. The drift report, the re-shoot summary and both videos are uploaded.
+# The release pipeline on a hosted runner, end to end, with the WPF sample app as "the customer's app":
 #
-# To use it for your own app: build the app instead of the sample, commit its shot list folder (shotlist.json,
-# edits.json and, ideally, baseline/ from a known-good build) and drop the v1 steps.
+#   1. baseline   v1 is the published build: baseline both shot lists (element snapshots + a frame per step),
+#                 film export-png and write its text guide (what the docs show today).
+#   2. check v1   glasstake check against the same build: every video must stay unchanged (no false positives
+#                 from the caret, focus rectangles or timing).
+#   3. check v2   glasstake check --reshoot against the next release (--v2): export-png looks different (Export
+#                 moved, Customer is now Client) -> changed -> re-shot with its anchored edits, exported as MP4 and
+#                 its guide written again; invoice-export clicks Refresh, which v2 removed -> broken.
+#
+# The registry is samples/release-demo/glasstake.json. check.json/check.md, drift and visual diff pictures, the MP4s
+# and both guides are uploaded. The steps check the expected results, so a green run means the pipeline works.
+#
+# To use it for your own app: build the app instead of the sample, commit your registry and shot list folders
+# (shotlist.json, edits.json and baseline/ from the published build) and run only step 3 against each new build.
 #
 # Limits:
 # - windows-latest runs with an interactive desktop (UI Automation and Windows.Graphics.Capture work), but at a fixed,
 #   small resolution and without a GPU; videos are fine, timings are slower than on a desktop.
 # - Self-hosted runners must run as an interactive user session (not as a service), or nothing can be driven or filmed.
 # - Nothing else may use the keyboard or mouse meanwhile; glasstake warns if something does.
-# - Exit code 2 (drift, missing steps, dropped edits) means "a person should look", so it does not fail the job.
+# - Exit code 2 means "a person should look" (a changed or broken video, a version waiting for approval).
 
 on:
   workflow_dispatch:
@@ -20,7 +30,9 @@ jobs:
   reshoot:
     runs-on: windows-latest
     env:
-      SHOTS: ${{ github.workspace }}\samples\shotlists\invoice-export
+      REGISTRY: ${{ github.workspace }}\samples\release-demo
+      SHOTS: ${{ github.workspace }}\samples\shotlists\export-png
+      INVOICE: ${{ github.workspace }}\samples\shotlists\invoice-export
       APP: ${{ github.workspace }}\Glasstake.Direct.SampleApp\bin\Release\net9.0-windows10.0.19041.0\Glasstake.Direct.SampleApp.exe
       CLI: ${{ github.workspace }}\Glasstake.Cli\bin\Release\net9.0-windows10.0.19041.0\glasstake.exe
       OUT: ${{ github.workspace }}\reshoot-output
@@ -37,37 +49,79 @@ jobs:
           dotnet build Glasstake.Cli/Glasstake.Cli.csproj -c Release
           dotnet build Glasstake.Direct.SampleApp/Glasstake.Direct.SampleApp.csproj -c Release
 
-      # In a real project the baseline comes from a known-good build (or is committed); here v1 is that build.
-      - name: Baseline and film v1
+      - name: Screen
         shell: pwsh
         run: |
-          & $env:CLI baseline $env:SHOTS --app $env:APP
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::AllScreens | Format-Table DeviceName, Primary, Bounds -AutoSize | Out-String | Write-Host
+
+      # In a real project the baseline comes from the published build (or is committed); here v1 is that build.
+      - name: Baseline v1, film it and write its guide
+        shell: pwsh
+        run: |
+          foreach ($list in $env:SHOTS, $env:INVOICE) {
+            & $env:CLI baseline $list --app $env:APP
+            if ($LASTEXITCODE -ne 0) { throw "baseline of $list failed ($LASTEXITCODE)" }
+            $frames = Get-ChildItem "$list\baseline\steps" -Filter *.png
+            Write-Host "$list : $($frames.Count) baseline step frames"
+            if ($frames.Count -eq 0) { throw "no baseline step frames in $list" }
+          }
           & $env:CLI film $env:SHOTS --app $env:APP --export "$env:OUT\v1.mp4"
-          if ($LASTEXITCODE -gt 2) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE -ne 0) { throw "film v1 failed ($LASTEXITCODE)" }
+          & $env:CLI guide $env:SHOTS --out "$env:OUT\guide-v1"
+          Write-Host "guide exit code $LASTEXITCODE (2 = private data warning, e.g. no OCR language)"
+          if ($LASTEXITCODE -eq 1) { throw "guide v1 failed" }
+          if (-not (Test-Path "$env:OUT\guide-v1\guide.md")) { throw "no guide.md" }
 
-      - name: Drift against v2
+      - name: Check against v1 (expect unchanged)
         shell: pwsh
         run: |
-          & $env:CLI drift $env:SHOTS --app $env:APP --args --v2 --out "$env:OUT\drift"
-          "drift=$LASTEXITCODE" >> $env:GITHUB_OUTPUT
-          if ($LASTEXITCODE -gt 2) { exit $LASTEXITCODE } else { exit 0 }
+          & $env:CLI check $env:REGISTRY --app $env:APP --out "$env:OUT\check-v1"
+          $code = $LASTEXITCODE
+          $check = Get-Content "$env:OUT\check-v1\check.json" -Raw | ConvertFrom-Json
+          foreach ($video in $check.videos) { Write-Host "$($video.id): $($video.status)"; $video.reasons | Format-Table source, kind, stepId, note -AutoSize -Wrap | Out-String | Write-Host }
+          if ($code -ne 0) { throw "check against the same build should find nothing (exit code $code): false positives, see check-v1" }
 
-      - name: Reshoot v2 with the anchored edits
+      - name: Check against v2 and re-shoot (expect changed and broken)
         shell: pwsh
         run: |
-          & $env:CLI reshoot $env:SHOTS --app $env:APP --args --v2 --out "$env:OUT\reshoot" --export "$env:OUT\v2-reshoot.mp4"
-          if ($LASTEXITCODE -gt 2) { exit $LASTEXITCODE } else { exit 0 }
+          & $env:CLI check $env:REGISTRY --app $env:APP --args --v2 --out "$env:OUT\check" --reshoot
+          $code = $LASTEXITCODE
+          if ($code -ne 2) { throw "expected exit code 2 (needs a person), got $code" }
 
-      - name: Upload report and videos
+          $check = Get-Content "$env:OUT\check\check.json" -Raw | ConvertFrom-Json
+          foreach ($video in $check.videos) { Write-Host "$($video.id): $($video.status)"; $video.reasons | Format-Table source, kind, stepId, note -AutoSize -Wrap | Out-String | Write-Host }
+
+          $png = $check.videos | Where-Object id -eq 'export-png'
+          $invoice = $check.videos | Where-Object id -eq 'invoice-export'
+          if ($png.status -ne 'changed') { throw "export-png should be changed, is $($png.status)" }
+          if (-not ($png.reasons | Where-Object source -eq 'visual')) { throw "export-png has no visual reason" }
+          if ($invoice.status -ne 'broken') { throw "invoice-export should be broken (Refresh is gone), is $($invoice.status)" }
+          if ($png.reshoot.state -ne 'pending-approval') { throw "export-png was not re-shot: $($png.reshoot.summary)" }
+          if (-not (Test-Path "$env:OUT\check\export-png\export-png.mp4")) { throw "no re-shot MP4" }
+          if (-not $png.reshoot.guide.path) { throw "no guide: $($png.reshoot.guide.error)" }
+          if (-not (Test-Path "$env:OUT\check\$($png.reshoot.guide.path)")) { throw "guide.md missing" }
+          if ((Get-ChildItem "$env:OUT\check\export-png\visual" -Filter *.png).Count -eq 0) { throw "no visual diff pictures" }
+
+          Write-Host "Guide screenshots that differ from v1:"
+          Get-ChildItem "$env:OUT\check\export-png\guide\images" | ForEach-Object {
+            $old = "$env:OUT\guide-v1\images\$($_.Name)"
+            $same = (Test-Path $old) -and ((Get-FileHash $old).Hash -eq (Get-FileHash $_.FullName).Hash)
+            Write-Host "  $($_.Name): $(if ($same) { 'same' } else { 'changed' })"
+          }
+
+      - name: Upload check results, videos and guides
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: reshoot
+          name: release-demo
           path: |
-            reshoot-output/drift
-            reshoot-output/reshoot
+            reshoot-output/check
+            reshoot-output/check-v1
+            reshoot-output/guide-v1
             reshoot-output/*.mp4
+            samples/shotlists/export-png/baseline
+            samples/shotlists/export-png/shotlist.json
             samples/shotlists/invoice-export/baseline
             samples/shotlists/invoice-export/shotlist.json
           if-no-files-found: warn
