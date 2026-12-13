@@ -133,3 +133,10 @@ its own `Effect`; the video takes the worst. `VideoCheckContext` gives the regis
 `masks`), the prepared shot list, the shot list and baseline folders and the video's output folder. Pass the check to
 `RegistryCheck` next to `StructuralCheck` and `VisualCheck` (`Glasstake.Cli/Program.cs`, `CheckAsync`). A check that
 needs pictures of the run reads them from the output folder, as `VisualCheck` does, instead of playing the app again.
+
+## Publishing (`publish`, C1)
+
+The `publish` entry is read by `glasstake publish` and the MCP tool `publish`. For `"target": "docs-repo"` its keys
+are `path` (MP4), `gif`, `guide` (folder for guide.md and images/), `repo`, `remote`, `base`, `branch`, `github`,
+`apiUrl`, `tokenVariable` and `draft`; unknown keys and any `token` key are errors when publishing (the registry loader
+itself still keeps them as they are). Full description: docs/publish.md.

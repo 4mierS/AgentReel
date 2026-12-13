@@ -30,6 +30,7 @@ public static class Program
     private const string Usage = """
         glasstake <command> <shot list folder> [options]
         glasstake check [<registry>] [options]
+        glasstake publish [<registry>] [options]   (re-shot videos into the docs repository; see publish --help)
 
         Commands:
           baseline   Play the shot list and store where each element is (and a picture of it) as the baseline, plus a
@@ -79,6 +80,7 @@ public static class Program
 
     internal static async Task<int> RunAsync(string[] args)
     {
+        if (args.Length >= 1 && args[0].Equals("publish", StringComparison.OrdinalIgnoreCase)) return await PublishCommand.RunAsync(args[1..]);
         if (args.Length >= 1 && args[0].Equals("check", StringComparison.OrdinalIgnoreCase))
         {
             //The registry is optional: glasstake.json in the current folder.
