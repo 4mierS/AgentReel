@@ -7,7 +7,6 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    branches: [claude/i1-installer]  # TEMP: iteration before the workflow is on main; removed before review.
   # Pull requests that change the setup or the Claude connection build and smoke-test it too.
   pull_request:
     paths:
