@@ -6,7 +6,8 @@
   "setup": {
     "commands": [
       { "id": "clean-settings", "run": "reg.exe", "arguments": "delete HKCU\\Software\\7-Zip /f", "ignoreExitCode": true },
-      { "id": "remove-folder", "delete": "%DOGFOOD_FILES%\\Invoices 2026" }
+      { "id": "remove-folder", "delete": "%DOGFOOD_FILES%\\7zip\\Invoices 2026" },
+      { "id": "remove-default-folder", "delete": "%DOGFOOD_FILES%\\7zip\\New Folder" }
     ]
   },
   "steps": [

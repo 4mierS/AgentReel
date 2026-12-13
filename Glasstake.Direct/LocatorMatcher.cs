@@ -20,7 +20,10 @@ public enum MatchKind
     /// <summary>Same control type, similar name (renamed label, changed wording).</summary>
     FuzzyName,
     /// <summary>Not found through UI Automation, but its baseline picture was found in the window (<see cref="Vision"/>).</summary>
-    Image
+    Image,
+    /// <summary>The locator names only a control type (and maybe its window), and exactly one element of that type is
+    /// there: e.g. the one edit box of a small Win32 dialog, which has no automation id worth writing and no name.</summary>
+    OnlyOfType
 }
 
 /// <summary>
@@ -142,7 +145,27 @@ public static class LocatorMatcher
                 best = new Match(candidate, KindOf(locator, candidate), score);
         }
 
-        return best;
+        return best ?? OnlyOfType(locator, candidates);
+    }
+
+    /// <summary>
+    /// A locator with only a control type scores too low to be found on its own (without a baseline there is no path
+    /// or place to confirm it). When exactly one element of that type is in the locator's window, it is the one meant.
+    /// The baseline then records its automation id and name, so later runs find it the usual way.
+    /// </summary>
+    private static Match? OnlyOfType(Locator locator, IEnumerable<ElementInfo> candidates)
+    {
+        locator = Effective(locator);
+
+        if (string.IsNullOrEmpty(locator.ControlType) || !string.IsNullOrEmpty(locator.Name) || !string.IsNullOrEmpty(locator.AutomationId))
+            return null;
+
+        var ofType = candidates.Where(w => string.Equals(w.ControlType, locator.ControlType, StringComparison.OrdinalIgnoreCase) &&
+                                           (string.IsNullOrEmpty(locator.Window) || w.WindowTitle.Contains(locator.Window, StringComparison.OrdinalIgnoreCase)) &&
+                                           (string.IsNullOrEmpty(locator.ClassName) || string.Equals(w.ClassName, locator.ClassName, StringComparison.OrdinalIgnoreCase)))
+            .Take(2).ToList();
+
+        return ofType.Count == 1 ? new Match(ofType[0], MatchKind.OnlyOfType, FoundThreshold) : null;
     }
 
     /// <summary>

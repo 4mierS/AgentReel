@@ -18,11 +18,10 @@ name: Dogfood
 #   7-Zip (LGPL-2.1+)     https://github.com/ip7z/7zip/releases                             installer unpacked with the runner's 7-Zip, settings in HKCU
 
 on:
-  # TEMPORARY (D2 iteration): a workflow that is not on the default branch cannot be dispatched, so pushes to the D2
-  # branch run it. Removed before the pull request is ready.
-  push:
-    branches: [claude/d2-dogfood]
-    paths: [".github/workflows/dogfood.yml", "samples/dogfood/**", "Glasstake.Direct/**", "Glasstake.Cli/**"]
+  # A workflow that is not on the default branch cannot be dispatched. Until this file is on main, the pull request
+  # that changes it (or the dogfood shot lists) runs it once.
+  pull_request:
+    paths: [".github/workflows/dogfood.yml", "samples/dogfood/**"]
   workflow_dispatch:
     inputs:
       apps:
@@ -32,6 +31,7 @@ on:
 
 jobs:
   dogfood:
+    name: dogfood ${{ matrix.app }}
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:

@@ -24,7 +24,14 @@ $hash = (Get-FileHash $file -Algorithm SHA256).Hash
 if ($hash -ne $Sha256.ToUpperInvariant()) { throw "SHA-256 of $file is $hash, expected $Sha256" }
 Write-Host "$file : SHA-256 ok"
 
-if (Test-Path $Destination) { Remove-Item $Destination -Recurse -Force }
+# Programs still running from the folder lock their files (an app a run left open is a finding: log it).
+$left = Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($Destination, [StringComparison]::OrdinalIgnoreCase) }
+foreach ($process in $left) { Write-Host "::warning::Still running from the app folder: $($process.Path) (pid $($process.Id), started $($process.StartTime)); stopping it."; Stop-Process $process -Force }
+if ($left) { Start-Sleep -Seconds 2 }
+for ($try = 1; Test-Path $Destination; $try++) {
+  try { Remove-Item $Destination -Recurse -Force }
+  catch { if ($try -ge 5) { throw }; Write-Host "Removing the old release failed ($($_.Exception.Message)); retrying."; Start-Sleep -Seconds 2 }
+}
 New-Item -ItemType Directory -Force $Destination | Out-Null
 
 if ($Kind -eq 'zip') { Expand-Archive $file -DestinationPath $Destination -Force }

@@ -17,6 +17,13 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+# The Win32 proxies (menus, list views, toolbars) are client-side providers in managed UI Automation. Glasstake's .NET
+# host loads them; Windows PowerShell does not unless asked, and then shows those controls as bare panes.
+try {
+  Add-Type -AssemblyName UIAutomationClientsideProviders
+  [System.Windows.Automation.ClientSettings]::RegisterClientSideProviders([UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable)
+  Write-Host 'Win32 client-side providers registered.'
+} catch { Write-Host "Win32 client-side providers not registered: $($_.Exception.Message)" }
 
 $source = @"
 using System;
@@ -50,15 +57,19 @@ function Describe($element) {
   return '{0} "{1}" #{2} ({3}) [{4}] {{{5}}}{6}' -f $type, $c.Name, $c.AutomationId, $c.ClassName, $rect, $patterns, $(if ($c.IsOffscreen) { ' offscreen' } else { '' })
 }
 
+function Children($element) {
+  # FindAll instead of a TreeWalker: a walker stops at the first sibling that throws (Win32 non-client parts).
+  try { return @($element.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) }
+  catch { Write-Host "  (children failed: $($_.Exception.GetType().Name) $($_.Exception.Message))"; return @() }
+}
+
 function Walk($element, [int] $level) {
   if ($level -gt $Depth -or $script:lines -ge $MaxLines) { return }
-  $child = $null
-  try { $child = $walker.GetFirstChild($element) } catch { return }
-  while ($child -ne $null -and $script:lines -lt $MaxLines) {
-    try { Write-Host ((' ' * (2 * $level)) + (Describe $child)) } catch { Write-Host ((' ' * (2 * $level)) + '(gone)') }
+  foreach ($child in (Children $element)) {
+    if ($script:lines -ge $MaxLines) { Write-Host '  (cut)'; return }
+    try { Write-Host ((' ' * (2 * $level)) + (Describe $child)) } catch { Write-Host ((' ' * (2 * $level)) + "(failed: $($_.Exception.Message))") }
     $script:lines++
     Walk $child ($level + 1)
-    try { $child = $walker.GetNextSibling($child) } catch { $child = $null }
   }
 }
 
@@ -77,6 +88,7 @@ function Dump([string] $label) {
 }
 
 function Find([string] $name) {
+  # Popup menus and dialogs are top-level windows of the process; their items are searched there too.
   $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
   foreach ($hwnd in [DumpNative]::Windows([uint32]$process.Id)) {
     $window = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
