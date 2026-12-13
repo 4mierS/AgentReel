@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using Glasstake.Capture;
 using Glasstake.Editing;
+using Glasstake.Studio.Connect;
 using Glasstake.Studio.Editor;
 using Glasstake.Studio.Localization;
 using Glasstake.Core;
@@ -57,6 +58,11 @@ public partial class SessionWindow : FluentWindow
             await _capture.DisposeAsync();
         };
     }
+
+    /// <summary>
+    /// Writes the glasstake server into Claude Code's and Claude Desktop's configuration and shows what changed.
+    /// </summary>
+    private void Connect_Click(object sender, RoutedEventArgs e) => ConnectToClaude.Run(this);
 
     #region Pick
 

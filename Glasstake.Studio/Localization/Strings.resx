@@ -13,7 +13,7 @@
     <comment>{0}: folder</comment>
   </data>
   <data name="AppUsage" xml:space="preserve">
-    <value>Usage: Glasstake.Studio [edit &lt;recording folder&gt; | review &lt;edit folder&gt; | approve-shots &lt;shot list folder&gt;]</value>
+    <value>Usage: Glasstake.Studio [edit &lt;recording folder&gt; | review &lt;edit folder&gt; | approve-shots &lt;shot list folder&gt; | connect]</value>
   </data>
   <data name="Record" xml:space="preserve">
     <value>Record</value>
@@ -939,5 +939,62 @@
   <data name="ExportFilterGif" xml:space="preserve">
     <value>GIF animation (*.gif)|*.gif</value>
     <comment>File dialog filter</comment>
+  </data>
+  <!--I1: Connect to Claude (installer).-->
+  <data name="ConnectButton" xml:space="preserve">
+    <value>Connect to Claude</value>
+  </data>
+  <data name="ConnectTip" xml:space="preserve">
+    <value>Adds Glasstake to Claude Code and Claude Desktop, so Claude can record, edit and film for you. Your other servers stay as they are.</value>
+  </data>
+  <data name="ConnectTitle" xml:space="preserve">
+    <value>Connect to Claude</value>
+  </data>
+  <data name="ConnectClaudeCode" xml:space="preserve">
+    <value>Claude Code</value>
+  </data>
+  <data name="ConnectClaudeDesktop" xml:space="preserve">
+    <value>Claude Desktop</value>
+  </data>
+  <data name="ConnectClaudeDesktopStore" xml:space="preserve">
+    <value>Claude Desktop (Microsoft Store)</value>
+  </data>
+  <data name="ConnectAdded" xml:space="preserve">
+    <value>{0}: connected.</value>
+    <comment>{0}: app name</comment>
+  </data>
+  <data name="ConnectUpdated" xml:space="preserve">
+    <value>{0}: connected. It pointed to {1} before.</value>
+    <comment>{0}: app name, {1}: previous path of the server</comment>
+  </data>
+  <data name="ConnectUnchanged" xml:space="preserve">
+    <value>{0}: already connected.</value>
+    <comment>{0}: app name</comment>
+  </data>
+  <data name="ConnectNotInstalled" xml:space="preserve">
+    <value>{0}: not installed.</value>
+    <comment>{0}: app name</comment>
+  </data>
+  <data name="ConnectFailed" xml:space="preserve">
+    <value>{0}: not changed. {1}</value>
+    <comment>{0}: app name, {1}: error message (English)</comment>
+  </data>
+  <data name="ConnectFile" xml:space="preserve">
+    <value>File: {0}</value>
+    <comment>{0}: path of the configuration file</comment>
+  </data>
+  <data name="ConnectBackup" xml:space="preserve">
+    <value>Backup: {0}</value>
+    <comment>{0}: path of the copy made before the change</comment>
+  </data>
+  <data name="ConnectRestart" xml:space="preserve">
+    <value>Restart Claude Desktop, and run /mcp in Claude Code, to see Glasstake's tools.</value>
+  </data>
+  <data name="ConnectNoClaude" xml:space="preserve">
+    <value>No Claude app was found. Install Claude Code or Claude Desktop, then connect again.</value>
+  </data>
+  <data name="ConnectNoServer" xml:space="preserve">
+    <value>Glasstake.Mcp.exe was not found next to Studio ({0}). Reinstall Glasstake.</value>
+    <comment>{0}: expected path</comment>
   </data>
 </root>
