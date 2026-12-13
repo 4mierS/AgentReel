@@ -22,9 +22,9 @@ Ranked work for agent sessions. Only the orchestrator edits this file. Status: `
 
 | Id | Task | Owns | Status |
 |---|---|---|---|
-| B1 | Video registry (`glasstake.json`) and `glasstake check` (structural drift for every registered video, summary JSON + Markdown, exit code 0 / 2). Re-shoot the changed ones with `--reshoot`. | `Glasstake.Direct/Registry/`, `Glasstake.Cli/` (all CLI changes in wave 1), `Glasstake.Direct.Tests/Registry*`, `samples/glasstake.json` | open |
-| B2 | Visual drift: per-step frames (shared format above), per-step compare against the baseline with threshold and ignore masks; a new icon or color counts as `changed` even when all locators match. Library + MCP parameter on `check_drift`; CLI wiring is B3. | `Glasstake.Direct/Visual/`, `Glasstake.Direct.Tests/Visual*`, `check_drift` in `Glasstake.Mcp` | open |
-| D1 | Text guide export: Markdown how-to with one screenshot per step (step text in plain words, captions from `edits.json`, optional highlight of the step's element), from a shot list and a filmed take; regenerated on every re-shoot. MCP tool `export_guide` (new file `Glasstake.Mcp/GuideTools.cs`); CLI wiring is B3. | `Glasstake.Editing/Guides/`, `Glasstake.Mcp/GuideTools.cs`, tests in `Glasstake.Mcp.Tests/Guide*` | open |
+| B1 | Video registry (`glasstake.json`) and `glasstake check` (structural drift for every registered video, summary JSON + Markdown, exit code 0 / 2). Re-shoot the changed ones with `--reshoot`. | `Glasstake.Direct/Registry/`, `Glasstake.Cli/` (all CLI changes in wave 1), `Glasstake.Direct.Tests/Registry*`, `samples/glasstake.json` | claimed (session_01P6FiUWy5JZVWW5K1nU85et) |
+| B2 | Visual drift: per-step frames (shared format above), per-step compare against the baseline with threshold and ignore masks; a new icon or color counts as `changed` even when all locators match. Library + MCP parameter on `check_drift`; CLI wiring is B3. | `Glasstake.Direct/Visual/`, `Glasstake.Direct.Tests/Visual*`, `check_drift` in `Glasstake.Mcp` | claimed (session_01P6FiUTjHk7pv5MZU1WRpaL) |
+| D1 | Text guide export: Markdown how-to with one screenshot per step (step text in plain words, captions from `edits.json`, optional highlight of the step's element), from a shot list and a filmed take; regenerated on every re-shoot. MCP tool `export_guide` (new file `Glasstake.Mcp/GuideTools.cs`); CLI wiring is B3. | `Glasstake.Editing/Guides/`, `Glasstake.Mcp/GuideTools.cs`, tests in `Glasstake.Mcp.Tests/Guide*` | claimed (session_01P6FiUX3CLWydUhHP7CHkMB) |
 
 ## Wave 2 (after wave 1 is merged)
 
