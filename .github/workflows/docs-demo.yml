@@ -1,0 +1,102 @@
+name: Docs demo
+
+# The whole chain once, for real: release check -> re-shoot -> a pull request into a docs repository.
+#
+#   1. baseline   v1 of the WPF sample is the published build: baseline both shot lists of samples/docs-demo.
+#   2. check v2   glasstake check --reshoot against the next release (--v2): export-png is changed and re-shot (MP4
+#                 and guide), invoice-export is broken (Refresh is gone) and needs a person.
+#   3. approve    glasstake approve export-png: the person's decision (here the workflow stands in for them; in a
+#                 real pipeline the person runs it after looking at the MP4 and guide, see docs/approval.md).
+#   4. publish    glasstake publish puts the re-shot files into THIS repository's docs-demo branch (folder
+#                 docs-demo/): branch glasstake/<id>, one pull request per video, made with the workflow's GITHUB_TOKEN.
+#                 Merging the pull request is the approval. Nobody merges the demo pull requests automatically.
+#
+# Running it again must not add commits or pull requests when the files are the same (see docs/progress/C2.md for
+# what "the same" means for a new take).
+#
+# Needs the repository setting "Allow GitHub Actions to create and approve pull requests"
+# (Settings > Actions > General > Workflow permissions); without it publish pushes the branch and the pull request
+# call fails with "GitHub Actions is not permitted to create or approve pull requests".
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  docs-demo:
+    runs-on: windows-latest
+    env:
+      REGISTRY: ${{ github.workspace }}\samples\docs-demo
+      APP: ${{ github.workspace }}\Glasstake.Direct.SampleApp\bin\Release\net9.0-windows10.0.19041.0\Glasstake.Direct.SampleApp.exe
+      CLI: ${{ github.workspace }}\Glasstake.Cli\bin\Release\net9.0-windows10.0.19041.0\glasstake.exe
+      OUT: ${{ github.workspace }}\docs-demo-output
+      STATE: ${{ github.workspace }}\docs-demo-output\glasstake.state.json
+      GLASSTAKE_RECORDINGS: ${{ github.workspace }}\docs-demo-output\recordings
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Build
+        run: |
+          dotnet build Glasstake.Cli/Glasstake.Cli.csproj -c Release
+          dotnet build Glasstake.Direct.SampleApp/Glasstake.Direct.SampleApp.csproj -c Release
+
+      - name: Baseline v1
+        shell: pwsh
+        run: |
+          foreach ($list in "samples\shotlists\export-png", "samples\shotlists\invoice-export") {
+            & $env:CLI baseline $list --app $env:APP
+            if ($LASTEXITCODE -ne 0) { throw "baseline of $list failed ($LASTEXITCODE)" }
+          }
+
+      - name: Check against v2 and re-shoot
+        shell: pwsh
+        run: |
+          & $env:CLI check $env:REGISTRY --app $env:APP --args --v2 --out "$env:OUT\check" --reshoot --state $env:STATE
+          if ($LASTEXITCODE -ne 2) { throw "expected exit code 2 (changed and broken videos), got $LASTEXITCODE" }
+          $check = Get-Content "$env:OUT\check\check.json" -Raw | ConvertFrom-Json
+          foreach ($video in $check.videos) { Write-Host "$($video.id): $($video.status) / $($video.reshoot.state)" }
+          $png = $check.videos | Where-Object id -eq 'export-png'
+          if ($png.reshoot.state -ne 'pending-approval') { throw "export-png was not re-shot: $($png.reshoot.summary)" }
+          exit 0
+
+      - name: Approve the re-shot version
+        shell: pwsh
+        run: |
+          & $env:CLI approve export-png --registry $env:REGISTRY --state $env:STATE --by docs-demo --note "Docs demo: approved by the workflow"
+          if ($LASTEXITCODE -ne 0) { throw "approve failed ($LASTEXITCODE)" }
+          & $env:CLI status $env:REGISTRY --state $env:STATE
+          exit 0
+
+      - name: Publish into the docs-demo branch
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          & $env:CLI publish $env:REGISTRY --check "$env:OUT\check" --state $env:STATE
+          $code = $LASTEXITCODE
+          Write-Host "publish exit code $code"
+          $outcomes = Get-Content "$env:OUT\check\publish.json" -Raw | ConvertFrom-Json
+          $outcomes | ConvertTo-Json -Depth 6 | Write-Host
+          if ($code -eq 1) { throw "publish failed" }
+          $png = ($outcomes | Where-Object videoId -eq 'export-png').result
+          if ($png.state -notin 'opened', 'updated', 'unchanged') { throw "export-png was not published: $($png.state) $($png.message)" }
+          if (-not $png.pullRequest) { throw "export-png has no pull request: $($png.message)" }
+          Write-Host "export-png: $($png.state) $($png.pullRequest) at $($png.commit)"
+          exit 0
+
+      - name: Upload check and publish results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docs-demo
+          path: |
+            docs-demo-output/check
+            docs-demo-output/glasstake.state.json
+          if-no-files-found: warn

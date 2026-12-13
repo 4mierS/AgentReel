@@ -71,6 +71,12 @@ given by hand were never scanned by Glasstake, so they always need `--accept-pri
    force, so commits a reviewer added to the branch stay.
 4. The open pull request from that branch is reused (description refreshed when it changed); a new one is opened only
    when none is open. Running publish twice with the same files changes nothing.
+5. **Same build, new take.** Filming again never gives the same bytes (frame timing in the MP4; the 1-px window frame
+   shows the desktop behind it in every screenshot). So each commit carries a `Glasstake-Build: <build>` trailer, with
+   the build from `GLASSTAKE_BUILD`, else `GITHUB_SHA`. When the newest Glasstake commit on `glasstake/<id>` names
+   the same build, the take waiting there is kept: no commit, the pull request is opened if a failed run left none,
+   its description is not touched; if that branch is already in the base, nothing happens. A new build replaces the
+   pending take as usual. Without a build (local runs) only bytes are compared.
 
 Without a token, or for a remote that is not on GitHub, the branch is pushed and the result says to open the pull
 request by hand (state `pushed`).

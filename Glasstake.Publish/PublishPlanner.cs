@@ -223,7 +223,8 @@ public static class PublishPlanner
         if (!sources.Any && !string.IsNullOrWhiteSpace(check?.Summary))
             changes.AddRange(check.Summary.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(s => "Re-shoot: " + s));
 
-        var notes = new PublishNotes(changes, privacy, privacyClean, video.AppVersion, RunUrl(environment ?? Environment.GetEnvironmentVariable));
+        environment ??= Environment.GetEnvironmentVariable;
+        var notes = new PublishNotes(changes, privacy, privacyClean, video.AppVersion, RunUrl(environment), Build(environment));
         return new PublishPlan(video.Id, new PublishRequest(video.Id, video.Title, files, owned, notes, dryRun), null, warnings);
 
         void Place(string? source, string? destination, string what, string key)
@@ -281,6 +282,15 @@ public static class PublishPlanner
         return string.IsNullOrWhiteSpace(server) || string.IsNullOrWhiteSpace(repository) || string.IsNullOrWhiteSpace(run)
             ? null
             : $"{server.TrimEnd('/')}/{repository}/actions/runs/{run}";
+    }
+
+    /// <summary>
+    /// The build the take was made from: GLASSTAKE_BUILD, else the commit GitHub Actions runs on (GITHUB_SHA).
+    /// </summary>
+    internal static string? Build(Func<string, string?> environment)
+    {
+        var build = new[] { "GLASSTAKE_BUILD", "GITHUB_SHA" }.Select(environment).FirstOrDefault(f => !string.IsNullOrWhiteSpace(f));
+        return build?.Split('\n')[0].Trim();
     }
 
     private static string? Text(JsonElement element, string name) =>

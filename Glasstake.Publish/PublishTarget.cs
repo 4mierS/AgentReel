@@ -39,7 +39,10 @@ public sealed record PublishRequest(string VideoId, string Title, IReadOnlyList<
 /// <param name="PrivacyClean">False when private data may still be visible or the video was not scanned.</param>
 /// <param name="AppVersion">The app version the new take shows.</param>
 /// <param name="RunUrl">The CI run that made the take (reports, artifacts).</param>
-public sealed record PublishNotes(IReadOnlyList<string> Changes, string? Privacy, bool PrivacyClean, string? AppVersion = null, string? RunUrl = null);
+/// <param name="Build">The build the take was made from (GLASSTAKE_BUILD, else GITHUB_SHA). A new take of a build whose
+/// take already waits for approval is not committed again: re-filming gives new bytes (capture timing, the desktop
+/// behind the window's frame) but shows the same thing. Null = compare bytes only.</param>
+public sealed record PublishNotes(IReadOnlyList<string> Changes, string? Privacy, bool PrivacyClean, string? AppVersion = null, string? RunUrl = null, string? Build = null);
 
 public enum PublishState
 {

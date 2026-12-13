@@ -95,18 +95,34 @@ public sealed class DocsRepoTarget : IPublishTarget
                 return new PublishResult(request.VideoId, PublishState.Unchanged,
                     $"The docs repository already has these files on {baseBranch}: nothing to publish.", [], branch);
 
+            //The same build's take already waits on the branch (or was merged): keep it. A new take of the same build has
+            //new bytes (capture timing) but shows the same thing, so committing it would only churn the pull request.
+            var build = request.Notes.Build;
+            var sameBuild = branchExists && build != null && await PendingBuildAsync(work, branchRef) == build;
+
+            if (sameBuild)
+            {
+                changes = await DiffAsync(work, baseRef, paths, branchRef);
+
+                if (changes.Count == 0)
+                    return new PublishResult(request.VideoId, PublishState.Unchanged,
+                        $"{baseBranch} already has the take of build {Short(build!)}: nothing to publish.", [], branch);
+            }
+
             var changed = changes.Select(s => s.Path).ToList();
 
             if (request.DryRun)
                 return new PublishResult(request.VideoId, PublishState.DryRun,
-                    $"Would commit {Count(changes)} on {branch} and open a pull request into {baseBranch} of {github ?? remoteUrl}.", changed, branch);
+                    sameBuild
+                        ? $"The take of build {Short(build!)} already waits on {branch}; would keep it and only make sure its pull request into {baseBranch} is open."
+                        : $"Would commit {Count(changes)} on {branch} and open a pull request into {baseBranch} of {github ?? remoteUrl}.", changed, branch);
 
-            var newCommit = (await DiffAsync(work, "HEAD", paths)).Count > 0;
+            var newCommit = !sameBuild && (await DiffAsync(work, "HEAD", paths)).Count > 0;
 
             if (newCommit)
                 await CommitAsync(work, request, changes);
 
-            var commit = await work.RunAsync("rev-parse", "HEAD");
+            var commit = await work.RunAsync("rev-parse", sameBuild ? branchRef : "HEAD");
 
             if (newCommit || !branchExists)
                 await work.RunAsync("push", "--quiet", _settings.Remote, $"HEAD:refs/heads/{branch}");
@@ -130,6 +146,10 @@ public sealed class DocsRepoTarget : IPublishTarget
                 return new PublishResult(request.VideoId, PublishState.Opened,
                     $"Opened pull request #{created.Number} with {Count(changes)}. Merging it publishes them.", changed, branch, commit, created.Url, created.Number);
             }
+
+            if (sameBuild)
+                return new PublishResult(request.VideoId, PublishState.Unchanged,
+                    $"The take of build {Short(build!)} already waits for approval in pull request #{open.Number}; the new take of the same build is not committed.", changed, branch, commit, open.Url, open.Number);
 
             if (!newCommit && open.Body == body && open.Title == title)
                 return new PublishResult(request.VideoId, PublishState.Unchanged,
@@ -219,9 +239,15 @@ public sealed class DocsRepoTarget : IPublishTarget
             : throw new PublishException($"'{relative}' is not inside the docs repository.");
     }
 
-    private static async Task<IReadOnlyList<Change>> DiffAsync(Git git, string against, IReadOnlyList<string> paths)
+    /// <summary>
+    /// The staged files against <paramref name="against"/>, or two commits against each other when
+    /// <paramref name="other"/> is given; only <paramref name="paths"/>.
+    /// </summary>
+    private static async Task<IReadOnlyList<Change>> DiffAsync(Git git, string against, IReadOnlyList<string> paths, string? other = null)
     {
-        var args = new List<string> { "-c", "core.quotepath=false", "diff", "--cached", "--no-renames", "--name-status", against, "--" };
+        var args = new List<string> { "-c", "core.quotepath=false", "diff", "--no-renames", "--name-status", against };
+        args.Add(other ?? "--cached");
+        args.Add("--");
         args.AddRange(paths);
         var result = await git.TryAsync(args, CancellationToken.None);
 
@@ -236,6 +262,23 @@ public sealed class DocsRepoTarget : IPublishTarget
             .ToList();
     }
 
+    internal const string BuildTrailer = "Glasstake-Build";
+
+    private static string Short(string build) => build.Length == 40 && build.All(char.IsAsciiHexDigit) ? build[..7] : build;
+
+    /// <summary>
+    /// The build of the newest Glasstake commit on the branch (its Glasstake-Build trailer), or null. Looks at the
+    /// branch's own history, so a branch that was merged (fast-forward) still names its build.
+    /// </summary>
+    private static async Task<string?> PendingBuildAsync(Git work, string branchRef)
+    {
+        var result = await work.TryAsync("log", "-n", "50", $"--format=%(trailers:key={BuildTrailer},valueonly,separator=%x00)", branchRef);
+
+        return result.Ok
+            ? result.Text.Split('\n').Select(s => s.Split('\0')[0].Trim()).FirstOrDefault(f => f.Length > 0)
+            : null;
+    }
+
     private async Task CommitAsync(Git work, PublishRequest request, IReadOnlyList<Change> changes)
     {
         var message = new StringBuilder($"Glasstake: update \"{request.Title}\"\n\n");
@@ -245,6 +288,9 @@ public sealed class DocsRepoTarget : IPublishTarget
 
         foreach (var change in changes)
             message.Append($"{PublishBody.Verb(change.Kind)} {change.Path}\n");
+
+        if (request.Notes.Build != null)
+            message.Append($"\n{BuildTrailer}: {request.Notes.Build}\n");
 
         var args = new List<string>();
 

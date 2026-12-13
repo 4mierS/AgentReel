@@ -1,0 +1,34 @@
+{
+  // The docs repository demo (.github/workflows/docs-demo.yml): the release demo's videos, published into this
+  // repository's docs-demo branch (folder docs-demo/) as one pull request per video. export-png changes in v2 and is
+  // re-shot, so it gets a pull request with the MP4 and its guide; invoice-export breaks in v2 (Refresh is gone) and
+  // is not published (a person has to fix its shot list). The token is the workflow's GITHUB_TOKEN.
+  "version": 1,
+  "videos": [
+    {
+      "id": "export-png",
+      "title": "Save an invoice as PNG",
+      "shotList": "../shotlists/export-png",
+      "appVersion": "1.0.0",
+      "publish": {
+        "target": "docs-repo",
+        "path": "docs-demo/videos/export-png.mp4",
+        "guide": "docs-demo/guides/export-png",
+        "base": "docs-demo"
+      },
+      "visualThreshold": 3
+    },
+    {
+      "id": "invoice-export",
+      "title": "Export an invoice as PNG",
+      "shotList": "../shotlists/invoice-export",
+      "appVersion": "1.0.0",
+      "publish": {
+        "target": "docs-repo",
+        "path": "docs-demo/videos/invoice-export.mp4",
+        "guide": "docs-demo/guides/invoice-export",
+        "base": "docs-demo"
+      }
+    }
+  ]
+}
