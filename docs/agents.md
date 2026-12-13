@@ -14,6 +14,13 @@ Decisions (Amir, 2026-12-13):
 - Every new take or guide waits for approval before it is published. Auto-publish is a per-video opt-in only.
 - First publish target: commit or pull request into the customer's docs repository (Markdown, MP4, GIF, PNG).
   No hosting. A stable Glasstake link and upload adapters (YouTube, help centers) come later.
+Decisions (Amir, 2026-12-13, after waves 1 and 2):
+- Secrets (`${env:NAME}`) may be typed only in `setup` steps and into password fields of filmed steps; any other use
+  is refused when the shot list is loaded.
+- Publishing: one pull request per video (as built in C1).
+- The open questions in `docs/progress/*.md` are answered with the sessions' current defaults until Amir changes
+  them (moved = changed, too-small screen = warning, guides redact, reshoot writes the guide, a guide privacy warning
+  exits 2, window-size change = changed, masks in frame pixels).
 
 ## How a session works
 

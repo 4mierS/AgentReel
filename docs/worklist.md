@@ -34,12 +34,18 @@ Ranked work for agent sessions. Only the orchestrator edits this file. Status: `
 | C1 | Publish to a docs repository: after approval, copy MP4/GIF and the guide into a configured folder of a git checkout, commit on a new branch and open a pull request (the PR is the approval step; GitHub first via `gh`/REST, token from the pipeline). Skip when nothing changed (`GuideResult.Changed` empty, same video bytes). Small adapter interface (`IPublishTarget`) for later targets. MCP tool `publish`, CLI `glasstake publish` in its own file. | `Glasstake.Publish/` (new project) or `Glasstake.Direct/Publish/`, `Glasstake.Mcp/PublishTools.cs`, `Glasstake.Cli/PublishCommand.cs` (+ one dispatch line in `Program.cs`), tests `Publish*`, `docs/publish.md` | done (#7) |
 | B5 | Reproducible app state: a `setup` part in the shot list (commands or steps run before step 1: reset data, sign in a test account; secrets only from environment variables, never in the shot list) and resizing/moving the app window to the baseline size before playing, so visual drift works on runners with another resolution. | `Glasstake.Direct/ShotList.cs` (setup and window size fields), `Glasstake.Direct/ShotPlayer.cs`, `Glasstake.Direct/Setup/`, tests `Setup*` | done (#6) |
 
+## Wave 3 (running)
+
+| Id | Task | Owns | Status |
+|---|---|---|---|
+| B4 | Approval state + GitHub Action: new takes `pending approval` in a state file next to the registry with a review link; `glasstake approve|reject <video>`; approved → `publish`. Composite action `glasstake/check` (check → reshoot → publish as PR per video; never blocks the release unless `blockRelease`). Plus: refuse secrets outside `setup` and password fields. | `Glasstake.Direct/Registry/`, `Glasstake.Direct/Setup/Secrets.cs`, `Glasstake.Cli/` (all CLI changes in wave 3), `action/`, `docs/approval.md` | open |
+| A1 | Look and export presets: background (color/gradient), padding, rounded corners, shadow per shot list (style file) and per recording; export presets (YouTube, help center, email, GIF for docs). MCP parameters + Studio controls (both languages). No CLI edits (B4 owns the CLI; note the flags for a later wiring). | `Glasstake.Editing/Style/`, `Glasstake.Export/` (presets), `Glasstake.Mcp/EditTools.cs` + export tool, Studio editor inspector, new resx keys in their own block | open |
+| I1 | Installer: MSIX or setup with bundled .NET runtime (self-contained publish), start menu entry, and a "Connect to Claude" action that writes the MCP config for Claude Code and Claude Desktop (never overwrites other servers; backup first). Release workflow that builds the installer as an artifact (no publishing). | `installer/`, `.github/workflows/release.yml`, `Glasstake.Studio` settings/connect files (new), resx keys in their own block | open |
+| C2 | Docs repo demo, for real: a workflow that runs the release demo on the WPF sample and publishes into this repository's `docs-demo` base branch (folder `docs-demo/`) as a real pull request per video; second run must be a no-op. Fix what breaks in `Glasstake.Publish` minimally. | `.github/workflows/docs-demo.yml`, `samples/docs-demo/`, fixes in `Glasstake.Publish/` | open |
+
 ## Later
 
-| Id | Task |
-|---|---|
-| B4 | Approval state: new takes are `pending approval` in the registry with a link to review; approved → C1. GitHub Action wrapper (`glasstake/check`), never blocks the release unless `blockRelease`. |
-| A1 | Background and frame (color/gradient, padding, rounded corners, shadow) per shot list; export presets (YouTube, help center, email, GIF for docs). |
+Text guide in German with translated captions; one Glasstake link that always serves the newest take; upload adapters (YouTube, help centers); Git LFS for large videos; a hosted Glasstake runner; FCPXML export for real editing in other editors.
 
 ## Needs Amir on Windows (not for cloud sessions)
 
