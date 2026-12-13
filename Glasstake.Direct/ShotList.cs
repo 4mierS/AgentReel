@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Glasstake.Direct.Setup;
 
 namespace Glasstake.Direct;
 
@@ -24,6 +25,23 @@ public sealed record ShotList
 
     public required IReadOnlyList<ShotStep> Steps { get; init; }
 
+    /// <summary>
+    /// Brings the app into a known state before step 1 (reset data, sign in a test account); not filmed. Optional.
+    /// </summary>
+    public ShotSetup? Setup { get; init; }
+
+    /// <summary>
+    /// The app window's client size (and screen scale) the list plays at. The baseline run records it; later runs
+    /// resize the window to it first, so step frames compare with the baseline's. Optional.
+    /// </summary>
+    public WindowSize? Window { get; init; }
+
+    /// <summary>
+    /// The folder the list was loaded from (not saved): setup commands run there.
+    /// </summary>
+    [JsonIgnore]
+    public string? Folder { get; init; }
+
     public static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -41,7 +59,7 @@ public sealed record ShotList
         return list;
     }
 
-    public static ShotList Load(string folder) => FromJson(File.ReadAllText(Path.Combine(folder, FileName)));
+    public static ShotList Load(string folder) => FromJson(File.ReadAllText(Path.Combine(folder, FileName))) with { Folder = Path.GetFullPath(folder) };
 
     /// <summary>
     /// Writes shotlist.json atomically, so a reader never sees half a file.
@@ -71,18 +89,58 @@ public sealed record ShotList
             throw new InvalidDataException($"The step id '{duplicate.Key}' is used twice.");
 
         foreach (var step in Steps)
+            ValidateStep(step);
+
+        ValidateSetup();
+
+        if (Window is { } window && (window.Width is <= 0 or > WindowSize.Max || window.Height is <= 0 or > WindowSize.Max || window.Dpi is < 48 or > 960))
+            throw new InvalidDataException($"window must have a width and height between 1 and {WindowSize.Max} px and a dpi between 48 and 960.");
+    }
+
+    private static void ValidateStep(ShotStep step)
+    {
+        if (string.IsNullOrWhiteSpace(step.Id))
+            throw new InvalidDataException("Every step needs an id.");
+
+        if (step.Action.NeedsTarget() && step.Target == null)
+            throw new InvalidDataException($"Step '{step.Id}' ({step.Action}) needs a target.");
+
+        if (step.Action is ShotAction.Type && step.Text == null)
+            throw new InvalidDataException($"Step '{step.Id}' types text but has none.");
+
+        if (step.Action is ShotAction.Keys or ShotAction.Select && string.IsNullOrWhiteSpace(step.Text))
+            throw new InvalidDataException($"Step '{step.Id}' ({step.Action}) needs text: the keys or the item to select.");
+
+        if (Secrets.Malformed(step.Text) is { } malformed)
+            throw new InvalidDataException($"Step '{step.Id}': {malformed}.");
+    }
+
+    /// <summary>
+    /// Setup steps follow the rules of steps; their ids differ from the list's, and a password box is typed into only
+    /// from an environment variable, so the secret never lands in the file.
+    /// </summary>
+    private void ValidateSetup()
+    {
+        if (Setup == null)
+            return;
+
+        for (var i = 0; i < (Setup.Commands?.Count ?? 0); i++)
         {
-            if (string.IsNullOrWhiteSpace(step.Id))
-                throw new InvalidDataException("Every step needs an id.");
+            if (SetupRules.Problem(Setup.Commands![i]) is { } problem)
+                throw new InvalidDataException($"Setup {Setup.Commands[i].NameAt(i)} {problem}.");
+        }
 
-            if (step.Action.NeedsTarget() && step.Target == null)
-                throw new InvalidDataException($"Step '{step.Id}' ({step.Action}) needs a target.");
+        var ids = new HashSet<string>(Steps.Select(s => s.Id), StringComparer.Ordinal);
 
-            if (step.Action is ShotAction.Type && step.Text == null)
-                throw new InvalidDataException($"Step '{step.Id}' types text but has none.");
+        foreach (var step in Setup.Steps ?? [])
+        {
+            ValidateStep(step);
 
-            if (step.Action is ShotAction.Keys or ShotAction.Select && string.IsNullOrWhiteSpace(step.Text))
-                throw new InvalidDataException($"Step '{step.Id}' ({step.Action}) needs text: the keys or the item to select.");
+            if (!ids.Add(step.Id))
+                throw new InvalidDataException($"The step id '{step.Id}' is used twice (setup steps need ids of their own).");
+
+            if (SetupRules.TypesLiteralSecret(step))
+                throw new InvalidDataException($"Setup step '{step.Id}' types a literal into what looks like a password field. Put the secret in an environment variable and write \"text\": \"${{env:NAME}}\".");
         }
     }
 

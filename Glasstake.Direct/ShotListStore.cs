@@ -47,7 +47,8 @@ public sealed class ShotListStore(string? root = null)
 
         if (Exists(list.Name))
         {
-            var old = Load(list.Name).Steps.ToDictionary(k => k.Id, StringComparer.Ordinal);
+            var saved = Load(list.Name);
+            var old = saved.Steps.ToDictionary(k => k.Id, StringComparer.Ordinal);
             var steps = list.Steps.Select(step =>
             {
                 if (step.Target is not { Snapshot: null } target || !old.TryGetValue(step.Id, out var before) || before.Target?.Snapshot is not { } snapshot ||
@@ -58,7 +59,8 @@ public sealed class ShotListStore(string? root = null)
                 return step with { Target = target with { Snapshot = snapshot } };
             }).ToList();
 
-            list = list.WithSteps(steps);
+            //The window size a baseline recorded belongs to that baseline, like the snapshots.
+            list = list.WithSteps(steps) with { Window = list.Window ?? saved.Window };
         }
 
         Save(list);
