@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "npp-find",
+  "description": "Notepad++: find a word with Search > Find… (menu, a dialog, a combo box with an edit). D2 dogfooding.",
+  "app": { "path": "notepad++.exe", "arguments": "-nosession -noPlugin dogfood.txt", "windowTitle": "Notepad++" },
+  "setup": {
+    "commands": [
+      { "id": "clean-settings", "delete": "%DOGFOOD_APP_DIR%\\config.xml" }
+    ]
+  },
+  "steps": [
+    { "id": "open", "action": "launch" },
+    { "id": "search", "action": "click", "target": { "name": "Search", "controlType": "MenuItem" }, "caption": "Open the Search menu" },
+    { "id": "find", "action": "click", "target": { "name": "Find...", "controlType": "MenuItem" }, "caption": "Click Find…", "expect": { "windowTitle": "Find" } },
+    { "id": "what", "action": "type", "target": { "name": "Find what :", "controlType": "Edit", "window": "Find" }, "text": "Globex", "caption": "Type the word to look for" },
+    { "id": "next", "action": "click", "target": { "name": "Find Next", "controlType": "Button", "window": "Find" }, "caption": "Click Find Next" },
+    { "id": "close", "action": "click", "target": { "name": "Close", "controlType": "Button", "window": "Find" }, "caption": "The word is selected in the text" }
+  ]
+}

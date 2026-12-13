@@ -283,8 +283,8 @@ public sealed class DocsRepoTarget : IPublishTarget
     {
         var message = new StringBuilder($"Glasstake: update \"{request.Title}\"\n\n");
 
-        if (request.Notes.AppVersion != null)
-            message.Append($"App version {request.Notes.AppVersion}.\n");
+        if (request.Notes.VersionText != null)
+            message.Append($"App version {request.Notes.VersionText}.\n");
 
         foreach (var change in changes)
             message.Append($"{PublishBody.Verb(change.Kind)} {change.Path}\n");

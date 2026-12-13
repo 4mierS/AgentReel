@@ -26,7 +26,7 @@ public static class PublishBody
         var notes = request.Notes;
 
         text.Append($"Glasstake re-made **{Escape(request.Title)}**");
-        text.Append(notes.AppVersion != null ? $" for app version {Escape(notes.AppVersion)}" : "");
+        text.Append(notes.VersionText != null ? $" for app version {Escape(notes.VersionText)}" : "");
         text.Append($". Review the video and the guide below; merging this pull request publishes them to `{baseBranch}`.\n\n");
 
         text.Append("### What changed\n\n");

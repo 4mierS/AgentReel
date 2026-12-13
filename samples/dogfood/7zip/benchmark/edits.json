@@ -1,0 +1,9 @@
+{
+  "edits": [
+    { "id": "tools-caption", "kind": "caption", "at": { "stepId": "tools" }, "text": "Open the Tools menu" },
+    { "id": "benchmark-caption", "kind": "caption", "at": { "stepId": "benchmark" }, "text": "Click Benchmark" },
+    { "id": "running-caption", "kind": "caption", "at": { "stepId": "running" }, "text": "7-Zip measures how fast this PC compresses" },
+    { "id": "stop-caption", "kind": "caption", "at": { "stepId": "stop" }, "text": "Close the benchmark" },
+    { "id": "benchmark-highlight", "kind": "highlight", "at": { "stepId": "benchmark" }, "followElement": true }
+  ]
+}

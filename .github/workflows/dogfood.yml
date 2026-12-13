@@ -1,0 +1,198 @@
+name: Dogfood
+
+# D2: Glasstake on real third-party Windows software, not only on our own sample app. For each app, the old release is
+# "the published build" and the new release is "the next build":
+#
+#   1. install old   download the pinned release (SHA-256 checked), unpack it into one app folder
+#   2. dump          print the UI Automation tree after a few clicks (what the locators see; for docs/dogfood.md)
+#   3. baseline      every shot list on the old release, film it and write its guide (the published docs)
+#   4. check old     glasstake check against the same release: every video should stay unchanged (false positives)
+#   5. install new   replace the app folder with the new release (an update in place, same path)
+#   6. check new     glasstake check --reshoot against the new release: changed videos are re-shot, guides rewritten
+#
+# The job does not fail on Glasstake's findings (exit codes 1/2 are logged and summarized; docs/dogfood.md is the
+# report). It fails only when the setup breaks (download, checksum, unpack, build).
+#
+# Only the apps' official release binaries are used, downloaded here and never committed. Their source is never read.
+#   Notepad++ (GPL-3.0)   https://github.com/notepad-plus-plus/notepad-plus-plus/releases   portable zip, settings in the app folder
+#   7-Zip (LGPL-2.1+)     https://github.com/ip7z/7zip/releases                             installer unpacked with the runner's 7-Zip, settings in HKCU
+
+on:
+  # A workflow that is not on the default branch cannot be dispatched. Until this file is on main, the pull request
+  # that changes it (or the dogfood shot lists) runs it once.
+  pull_request:
+    paths: [".github/workflows/dogfood.yml", "samples/dogfood/**"]
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: "Apps to run (comma separated: notepadpp, 7zip)"
+        required: false
+        default: "notepadpp,7zip"
+
+jobs:
+  dogfood:
+    name: dogfood ${{ matrix.app }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: notepadpp
+            exe: notepad++.exe
+            kind: zip
+            old: "8.6.9"
+            oldUrl: https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.6.9/npp.8.6.9.portable.x64.zip
+            oldSha: c1478faf2a2ec8c78c9d92b22445d53027c85d142165015cf9ed0aca80b13679
+            new: "8.7.9"
+            newUrl: https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.7.9/npp.8.7.9.portable.x64.zip
+            newSha: c0543076abcad4b3119154cc3ee2ca88e63fc1381ee07e1e29d7321df2b7513d
+            lists: "word-wrap,find,dark-mode"
+            dumps: "View|Word wrap;Search|Find...;Settings|Preferences..."
+          - app: 7zip
+            exe: 7zFM.exe
+            kind: 7z
+            old: "24.08"
+            oldUrl: https://github.com/ip7z/7zip/releases/download/24.08/7z2408-x64.exe
+            oldSha: 67cb9d3452c9dd974b04f4a5fd842dbcba8184f2344ff72e3662d7cdb68b099b
+            new: "25.01"
+            newUrl: https://github.com/ip7z/7zip/releases/download/25.01/7z2501-x64.exe
+            newSha: 78afa2a1c773caf3cf7edf62f857d2a8a5da55fb0fff5da416074c0d28b2b55f
+            lists: "create-folder,options,benchmark"
+            dumps: "File|Create Folder;Tools|Options...;Tools|Benchmark"
+    env:
+      CLI: ${{ github.workspace }}\Glasstake.Cli\bin\Release\net9.0-windows10.0.19041.0\glasstake.exe
+      REGISTRY: ${{ github.workspace }}\samples\dogfood\${{ matrix.app }}
+      DOGFOOD_APP_DIR: ${{ github.workspace }}\dogfood\app\${{ matrix.app }}
+      DOGFOOD_FILES: ${{ github.workspace }}\dogfood\files
+      DOWNLOADS: ${{ github.workspace }}\dogfood\downloads
+      OUT: ${{ github.workspace }}\dogfood\out\${{ matrix.app }}
+      GLASSTAKE_RECORDINGS: ${{ github.workspace }}\dogfood\out\${{ matrix.app }}\recordings
+    steps:
+      - name: Skip apps not asked for
+        id: pick
+        shell: pwsh
+        env:
+          APPS: ${{ github.event.inputs.apps }}
+        run: |
+          $wanted = "$env:APPS".Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+          if (-not $wanted) { $wanted = @('notepadpp', '7zip') }
+          "run=$([bool]($wanted -contains '${{ matrix.app }}'))".ToLower() >> $env:GITHUB_OUTPUT
+
+      - uses: actions/checkout@v4
+        if: steps.pick.outputs.run == 'true'
+
+      - uses: actions/setup-dotnet@v4
+        if: steps.pick.outputs.run == 'true'
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Build the CLI
+        if: steps.pick.outputs.run == 'true'
+        run: dotnet build Glasstake.Cli/Glasstake.Cli.csproj -c Release
+
+      - name: Screen and helpers
+        if: steps.pick.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::AllScreens | Format-Table DeviceName, Primary, Bounds -AutoSize | Out-String | Write-Host
+          New-Item -ItemType Directory -Force $env:DOWNLOADS, $env:OUT, $env:DOGFOOD_FILES | Out-Null
+          Copy-Item samples\dogfood\files\* $env:DOGFOOD_FILES -Recurse -Force
+          # The app's command line: the shot lists' own arguments name files relative to the app; here they are absolute.
+          if ('${{ matrix.app }}' -eq 'notepadpp') { $arguments = "-nosession -noPlugin `"$env:DOGFOOD_FILES\dogfood.txt`"" }
+          else { $arguments = "`"$env:DOGFOOD_FILES\7zip`"" }
+          "APP_ARGS=$arguments" >> $env:GITHUB_ENV
+          "APP_EXE=$env:DOGFOOD_APP_DIR\${{ matrix.exe }}" >> $env:GITHUB_ENV
+
+      - name: Install the old release (${{ matrix.old }})
+        if: steps.pick.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          & samples\dogfood\install.ps1 -Url '${{ matrix.oldUrl }}' -Sha256 '${{ matrix.oldSha }}' -Kind '${{ matrix.kind }}' -Downloads $env:DOWNLOADS -Destination $env:DOGFOOD_APP_DIR
+          Get-Item $env:APP_EXE | Format-List FullName, Length, @{ n = 'Version'; e = { $_.VersionInfo.ProductVersion } } | Out-String | Write-Host
+
+      - name: UI Automation tree of the old release
+        if: steps.pick.outputs.run == 'true'
+        continue-on-error: true
+        shell: powershell
+        run: |
+          foreach ($path in '${{ matrix.dumps }}'.Split(';')) {
+            Write-Host "################ $path"
+            & samples\dogfood\uia-dump.ps1 -Exe $env:APP_EXE -Arguments $env:APP_ARGS -Clicks $path.Split('|')
+          }
+
+      - name: Baseline, film and guide on the old release
+        if: steps.pick.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          $results = @()
+          foreach ($list in '${{ matrix.lists }}'.Split(',')) {
+            $folder = "$env:REGISTRY\$list"
+            Write-Host "::group::baseline $list"
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            & $env:CLI baseline $folder --app $env:APP_EXE --args $env:APP_ARGS --out "$env:OUT\baseline\$list"
+            $baseline = $LASTEXITCODE
+            Write-Host "baseline exit $baseline after $($watch.Elapsed.TotalSeconds) s"
+            Write-Host "::endgroup::"
+            Write-Host "::group::film $list"
+            & $env:CLI film $folder --app $env:APP_EXE --args $env:APP_ARGS --export "$env:OUT\old\$list.mp4"
+            $film = $LASTEXITCODE
+            Write-Host "::endgroup::"
+            Write-Host "::group::guide $list"
+            & $env:CLI guide $folder --out "$env:OUT\old\guide-$list"
+            $guide = $LASTEXITCODE
+            Write-Host "::endgroup::"
+            $results += [pscustomobject]@{ list = $list; baseline = $baseline; film = $film; guide = $guide; seconds = [int]$watch.Elapsed.TotalSeconds }
+          }
+          $results | Format-Table -AutoSize | Out-String | Write-Host
+          "### ${{ matrix.app }} ${{ matrix.old }}: baseline, film, guide (exit codes)`n" >> $env:GITHUB_STEP_SUMMARY
+          "| list | baseline | film | guide | s |`n|---|---|---|---|---|" >> $env:GITHUB_STEP_SUMMARY
+          $results | ForEach-Object { "| $($_.list) | $($_.baseline) | $($_.film) | $($_.guide) | $($_.seconds) |" } >> $env:GITHUB_STEP_SUMMARY
+          exit 0
+
+      - name: Check against the same release (expect unchanged)
+        if: steps.pick.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          & $env:CLI check $env:REGISTRY --app $env:APP_EXE --args $env:APP_ARGS --out "$env:OUT\check-old"
+          Write-Host "check exit $LASTEXITCODE"
+          & samples\dogfood\report.ps1 -Check "$env:OUT\check-old\check.json"
+          exit 0
+
+      - name: Install the new release (${{ matrix.new }}) in place
+        if: steps.pick.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          & samples\dogfood\install.ps1 -Url '${{ matrix.newUrl }}' -Sha256 '${{ matrix.newSha }}' -Kind '${{ matrix.kind }}' -Downloads $env:DOWNLOADS -Destination $env:DOGFOOD_APP_DIR
+          Get-Item $env:APP_EXE | Format-List FullName, Length, @{ n = 'Version'; e = { $_.VersionInfo.ProductVersion } } | Out-String | Write-Host
+
+      - name: UI Automation tree of the new release
+        if: steps.pick.outputs.run == 'true'
+        continue-on-error: true
+        shell: powershell
+        run: |
+          foreach ($path in '${{ matrix.dumps }}'.Split(';')) {
+            Write-Host "################ $path"
+            & samples\dogfood\uia-dump.ps1 -Exe $env:APP_EXE -Arguments $env:APP_ARGS -Clicks $path.Split('|')
+          }
+
+      - name: Check against the new release and re-shoot
+        if: steps.pick.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          & $env:CLI check $env:REGISTRY --app $env:APP_EXE --args $env:APP_ARGS --out "$env:OUT\check-new" --reshoot --state "$env:OUT\glasstake.state.json"
+          Write-Host "check --reshoot exit $LASTEXITCODE"
+          & samples\dogfood\report.ps1 -Check "$env:OUT\check-new\check.json"
+          exit 0
+
+      - name: Upload reports, baselines, videos and guides
+        if: always() && steps.pick.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dogfood-${{ matrix.app }}
+          path: |
+            dogfood/out/${{ matrix.app }}
+            !dogfood/out/${{ matrix.app }}/recordings
+            samples/dogfood/${{ matrix.app }}
+          if-no-files-found: warn

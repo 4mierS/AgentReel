@@ -69,6 +69,9 @@ public static class Program
                                The look (style.json) is always applied.
           --state <file>       check --reshoot: the approval state the new versions are added to (default:
                                glasstake.state.json next to the registry; see docs/approval.md).
+          --app-version <v>    check: the version of the build being checked, shown as "<appVersion> → <v>" in
+                               check.md and the pull request (default: GLASSTAKE_APP_VERSION, else the app's file
+                               version).
 
         Exit codes: 0 fine, 1 error, 2 needs review (drift, missing steps, dropped edits; check: any video not unchanged).
         """;
@@ -115,8 +118,8 @@ public static class Program
         var folder = Path.GetFullPath(args[1]);
         var options = Options.Parse(args.Skip(2).ToArray());
 
-        if (options.Reshoot || options.Videos.Count > 0 || options.State != null)
-            throw new ArgumentException("--reshoot, --video and --state belong to 'glasstake check'.");
+        if (options.Reshoot || options.Videos.Count > 0 || options.State != null || options.AppVersion != null)
+            throw new ArgumentException("--reshoot, --video, --state and --app-version belong to 'glasstake check'.");
 
         Culture(options.Language);
 
@@ -306,6 +309,7 @@ public static class Program
         var check = new RegistryCheck([new StructuralCheck(stepDelayMs: options.StepDelayMs ?? 300), new VisualCheck()])
         {
             Prepare = options.Apply,
+            Version = list => options.AppVersion ?? AppVersions.Of(list),
             Starting = video => Console.WriteLine($"Checking '{video.Id}'…")
         };
 
@@ -320,10 +324,10 @@ public static class Program
 
         foreach (var video in result.Videos)
         {
-            Console.WriteLine($"  {video.Id}: {video.Status.ToString().ToLowerInvariant()}{(video.BlocksRelease ? " (blocks release)" : "")}");
+            Console.WriteLine($"  {video.Id}: {video.Status.ToString().ToLowerInvariant()}{(video.BlocksRelease ? " (blocks release)" : "")}{(video.VersionChange == null ? "" : $" (app {video.VersionChange})")}");
 
-            foreach (var reason in video.Reasons.Where(w => w.Effect != VideoStatus.Unchanged))
-                Console.WriteLine($"    {(reason.StepId == null ? "" : reason.StepId + " ")}{reason.Kind}: {reason.Note}");
+            foreach (var change in video.Changes)
+                Console.WriteLine("    " + change.Describe(false));
 
             foreach (var warning in video.Warnings)
                 Console.WriteLine("    Warning: " + warning);
@@ -574,6 +578,11 @@ internal sealed record Options(string? App, string? Arguments, string? Out, stri
     public string? State { get; init; }
 
     /// <summary>
+    /// check: the version of the build being checked (default: GLASSTAKE_APP_VERSION, else the app's file version).
+    /// </summary>
+    public string? AppVersion { get; init; }
+
+    /// <summary>
     /// check: only these video ids.
     /// </summary>
     public IReadOnlyList<string> Videos { get; init; } = [];
@@ -606,6 +615,7 @@ internal sealed record Options(string? App, string? Arguments, string? Out, stri
                 "--language" => options with { Language = value },
                 "--state" => options with { State = value },
                 "--preset" => options with { Preset = value },
+                "--app-version" => options with { AppVersion = string.IsNullOrWhiteSpace(value) ? throw new ArgumentException("--app-version needs a version.") : value.Trim() },
                 _ => throw new ArgumentException($"Unknown option '{args[i]}'.")
             };
 

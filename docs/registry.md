@@ -106,11 +106,20 @@ during a run is reported as a warning on the video.
 Output in `--out` (default `<registry folder>/glasstake-runs/<time>`; pass `--out` in CI so the customer's repository
 stays clean):
 
-- `check.json`: `{ registry, created, videos: [{ id, title, status, reasons: [{ source, effect, kind, note, stepId }],
+- `check.json`: `{ registry, created, videos: [{ id, title, status, reasons: [{ source, effect, kind, note, stepId, areas }],
+  changes: [{ source, effect, kind, note, steps, areas }], appVersion, publishedVersion,
   reports: { structure: "<id>/drift.html", visual: "<id>/visual.json" }, warnings, blockRelease, blocksRelease, reshoot }], toReshoot,
   needsPerson, blocksRelease, exitCode, summary }`. Statuses are `unchanged`, `changed`, `broken`.
-- `check.md`: a table per video with the reasons (up to 5, then "… and n more"), the videos to re-shoot, the broken
-  ones, and the re-shot versions pending approval. In GitHub Actions it is also appended to the job summary.
+  - `reasons` has every step's own finding; visual ones carry their changed `areas` (window pixels).
+  - `changes` are the reasons that matter, worst first, with equal findings on several steps as one entry (Q1): the
+    same source, effect, kind and changed areas (visual) or note (all others). One new toolbar that every main-window
+    step shows is one change, "`open`, `customer`, `save` and `saved` looks-different: …", not four.
+  - `appVersion` is the version of the checked build: `--app-version`, else `GLASSTAKE_APP_VERSION`, else the product
+    (or file) version of the app's exe without "+build"; null when unknown (a list that attaches to a running window).
+    `publishedVersion` is the registry's `appVersion`.
+- `check.md`: a table per video with an "App version" column ("1.0.0 → 1.1.0") when a version is known, the grouped
+  changes (up to 5, then "… and n more"), the videos to re-shoot, the broken ones, and the re-shot versions pending
+  approval. In GitHub Actions it is also appended to the job summary.
 - Exit code `0` when every video is unchanged, `2` when anything needs a person, `1` on errors (no registry, invalid
   registry, bad options).
 
@@ -119,7 +128,9 @@ version is exported to `<out>/<id>/<id>.mp4` and listed as `reshoot: { state: "p
 folder, export, clean, summary, privacy, guide }`. Nothing is published. The text guide (D1) is written again from
 the new raw take into `<out>/<id>/guide/` (`guide.md`, `images/`; screenshots scanned and medium/high findings
 covered) and listed as `guide: { path, steps, images, changed, redacted, privacyWarning, error }`; a guide that cannot
-be written is noted there and does not fail the re-shoot. Every re-shot version is scanned by Privacy Shield
+be written is noted there and does not fail the re-shoot. The screenshot of a step inside a dialog shows only the
+dialog (its visible frame, recorded in `shots.json` as the step's `dialog`) with a 12 px plain margin, so a change in
+the main window behind it does not change the dialog's screenshot in the docs diff. Every re-shot version is scanned by Privacy Shield
 (local OCR and secret detectors, as `scan_privacy`); the findings are saved as `Privacy.json` next to the version (so
 Studio and export warn too) and listed as `privacy: { scanned, findings, open, clean, items, error }` with masked
 values only. `open` counts medium and high findings. A version with open findings, or one that could not be scanned,

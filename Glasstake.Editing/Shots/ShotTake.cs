@@ -47,7 +47,10 @@ public sealed record ShotTake(string ShotList, DateTime Filmed, Box Region, IRea
 /// <param name="EndMs">When it ends (after its settle pause), in recording time.</param>
 /// <param name="Element">The step's element in recording pixels, null for steps without one or when it was not found.</param>
 /// <param name="Drift">How the element compares with the shot list's baseline.</param>
-public sealed record TakeStep(string StepId, ShotAction Action, StepStatus Status, int StartMs, int EndMs, Box? Element = null, Drift? Drift = null, string? Caption = null, string? Error = null)
+/// <param name="Dialog">The visible frame of the dialog the step's element is in, in recording pixels, at the moment
+/// its guide screenshot shows (before a click, after anything else); null for the main window, or when the dialog was
+/// not open at that moment. Guides crop the step's screenshot to it.</param>
+public sealed record TakeStep(string StepId, ShotAction Action, StepStatus Status, int StartMs, int EndMs, Box? Element = null, Drift? Drift = null, string? Caption = null, string? Error = null, Box? Dialog = null)
 {
     public bool Played => Status == StepStatus.Done;
 }

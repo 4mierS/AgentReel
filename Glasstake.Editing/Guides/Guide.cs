@@ -34,12 +34,17 @@ public enum GuideShot
 /// <param name="Highlight">Draw a box around the step's element on its screenshot.</param>
 /// <param name="Padding">Pixels between the element and the highlight box.</param>
 /// <param name="Title">The guide's title; default: the goal of the shot list's draft, else its description, else its name.</param>
+/// <param name="CropDialogs">Crop the screenshot of a step inside a dialog to the dialog, so a change in the main window
+/// behind it does not change the dialog's screenshot.</param>
+/// <param name="DialogMargin">Pixels of plain background around a cropped dialog.</param>
 public sealed record GuideOptions(
     CultureInfo? Culture = null,
     GuideCaptions Captions = GuideCaptions.Complement,
     bool Highlight = true,
     int Padding = 6,
-    string? Title = null);
+    string? Title = null,
+    bool CropDialogs = true,
+    int DialogMargin = 12);
 
 /// <summary>
 /// One step of a guide.
@@ -53,7 +58,8 @@ public sealed record GuideOptions(
 /// <param name="Shot">Before or after the step's action.</param>
 /// <param name="Element">The step's element in take pixels, for the highlight; null for none.</param>
 /// <param name="Note">Why the step has no screenshot (written as a Markdown comment, invisible on the page).</param>
-public sealed record GuideStep(int Number, string StepId, ShotAction Action, string Heading, string? Body, string AltText, string? Image, int? TakeMs, GuideShot Shot, Box? Element, string? Note = null);
+/// <param name="Dialog">The dialog the screenshot is cropped to, in take pixels; null for the whole take area.</param>
+public sealed record GuideStep(int Number, string StepId, ShotAction Action, string Heading, string? Body, string AltText, string? Image, int? TakeMs, GuideShot Shot, Box? Element, string? Note = null, Box? Dialog = null);
 
 /// <param name="ShotList">The shot list's name, written into the header comment.</param>
 public sealed record GuideDocument(string ShotList, string Title, string? Intro, IReadOnlyList<GuideStep> Steps);
@@ -117,7 +123,8 @@ public static class Guide
             var element = options.Highlight && step.Action is not (ShotAction.Launch or ShotAction.Pause) && played.Element is { IsEmpty: false } box ? box : (Box?)null;
             var image = $"{ImagesFolder}/{number.ToString(CultureInfo.InvariantCulture).PadLeft(digits, '0')}-{FileSafe(step.Id)}.png";
 
-            steps.Add(new GuideStep(number, step.Id, step.Action, heading, body, action, image, MomentOf(played, shot), shot, element));
+            var dialog = options.CropDialogs && played.Dialog is { IsEmpty: false } frame ? frame : (Box?)null;
+            steps.Add(new GuideStep(number, step.Id, step.Action, heading, body, action, image, MomentOf(played, shot), shot, element, null, dialog));
         }
 
         var title = FirstText(options.Title, draftGoal, list.Description, list.Name)!;

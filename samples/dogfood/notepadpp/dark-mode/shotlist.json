@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "npp-dark-mode",
+  "description": "Notepad++: switch to dark mode in Settings > Preferences (a menu, a dialog with a category list, radio buttons). D2 dogfooding.",
+  "app": { "path": "notepad++.exe", "arguments": "-nosession -noPlugin dogfood.txt", "windowTitle": "Notepad++" },
+  "setup": {
+    "commands": [
+      { "id": "clean-settings", "delete": "%DOGFOOD_APP_DIR%\\config.xml" }
+    ]
+  },
+  "steps": [
+    { "id": "open", "action": "launch" },
+    { "id": "settings", "action": "click", "target": { "name": "Settings", "controlType": "MenuItem" }, "caption": "Open the Settings menu" },
+    { "id": "preferences", "action": "click", "target": { "name": "Preferences...", "controlType": "MenuItem" }, "caption": "Click Preferences…", "expect": { "windowTitle": "Preferences" } },
+    { "id": "category", "action": "click", "target": { "name": "Dark Mode", "controlType": "ListItem", "window": "Preferences" }, "caption": "Pick Dark Mode on the left" },
+    { "id": "dark", "action": "click", "target": { "name": "Dark mode", "controlType": "RadioButton", "window": "Preferences" }, "caption": "Choose Dark mode" },
+    { "id": "close", "action": "click", "target": { "name": "Close", "controlType": "Button", "window": "Preferences" }, "caption": "Close the preferences: the editor is dark now" }
+  ]
+}

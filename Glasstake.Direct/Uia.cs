@@ -282,10 +282,30 @@ public sealed class Uia(int processId)
             return;
         }
 
+        //Some providers refuse a pattern they list ("Operation cannot be performed"): Notepad++'s menu bar items
+        //refuse Expand. A real click on the element does what a user does (guarded: only onto this app's window).
+        try
+        {
+            if (ClickByPattern(element))
+                return;
+        }
+        catch (InvalidOperationException ex) when (ex is not ElementNotEnabledException)
+        {
+            //Refused: clicked below.
+        }
+
+        ClickWithMouse(live, 1);
+    }
+
+    /// <summary>
+    /// Clicks through the element's first fitting pattern; false when it has none.
+    /// </summary>
+    private static bool ClickByPattern(AutomationElement element)
+    {
         if (element.TryGetCurrentPattern(InvokePattern.Pattern, out var invoke))
         {
             Call(((InvokePattern)invoke).Invoke);
-            return;
+            return true;
         }
 
         //Menu items with a submenu, combo boxes, tree nodes: a click opens them.
@@ -298,22 +318,22 @@ public sealed class Uia(int processId)
             else
                 Call(pattern.Expand);
 
-            return;
+            return true;
         }
 
         if (element.TryGetCurrentPattern(TogglePattern.Pattern, out var toggle))
         {
             Call(((TogglePattern)toggle).Toggle);
-            return;
+            return true;
         }
 
         if (element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var select))
         {
             ((SelectionItemPattern)select).Select();
-            return;
+            return true;
         }
 
-        ClickWithMouse(live, 1);
+        return false;
     }
 
     /// <summary>
