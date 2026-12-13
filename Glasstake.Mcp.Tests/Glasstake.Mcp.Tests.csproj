@@ -18,5 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Glasstake.Mcp\Glasstake.Mcp.csproj" />
     <ProjectReference Include="..\Glasstake.Studio\Glasstake.Studio.csproj" />
+    <!-- Copied next to the tests: the stdio tests (StdioServerTests) start it as the app under test. -->
+    <ProjectReference Include="..\Glasstake.Direct.SampleApp\Glasstake.Direct.SampleApp.csproj" />
   </ItemGroup>
 </Project>
