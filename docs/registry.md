@@ -1,0 +1,123 @@
+# Video registry (`glasstake.json`) and `glasstake check`
+
+The registry lists the videos a customer has published, so that every release can check them all. It lives in the
+customer's repository (anywhere; `glasstake check` looks in the current folder by default). All paths in it are
+relative to the registry file.
+
+Code: `Glasstake.Direct/Registry/` (`VideoRegistry`, `RegistryCheck`, `StructuralCheck`, `VideoCheck.cs`).
+
+## Example
+
+```json
+{
+  "version": 1,
+  "app": { "path": "build/MyApp.exe", "arguments": "--demo-data" },
+  "videos": [
+    {
+      "id": "invoice-export",
+      "title": "Export an invoice as PNG",
+      "shotList": "shotlists/invoice-export",
+      "appVersion": "1.0.0",
+      "publishedAt": "2026-12-13T00:00:00Z",
+      "publish": { "target": "docs-repo", "path": "docs/videos/invoice-export.mp4" },
+      "approval": "always",
+      "visualThreshold": 1.0,
+      "masks": [ { "step": "saved", "x": 0, "y": 0, "width": 120, "height": 24 } ],
+      "blockRelease": false
+    }
+  ]
+}
+```
+
+`samples/glasstake.json` is a working example for the WPF sample app (pass the app with `--app`).
+
+## Fields
+
+Top level:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `version` | no (default 1) | Schema version. Only `1` is read today. |
+| `app` | no | `{ "path", "arguments", "windowTitle" }`: the app every video plays, in place of each shot list's own app. `path` is relative to the registry. The command line's `--app`/`--args` win over both. |
+| `videos` | yes | At least one video. |
+
+Per video:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `id` | yes | Stable id: letters, digits, `.`, `-`, `_`; unique (case-insensitive). Names the video's report folder and links check results, approvals and publishing. |
+| `title` | no | For people (summaries). |
+| `shotList` | yes | The shot list folder (`shotlist.json`, `edits.json`, `baseline/`). |
+| `baseline` | no | The published take's baseline folder. Default: `<shotList>/baseline` (what `glasstake baseline` writes). Per-step frames go in `<baseline>/steps/` (shared format, B2). When set, the folder must exist or the video is broken. |
+| `appVersion` | no | The app version the published take shows. |
+| `publishedAt` | no | ISO 8601 date and time the published take went online. |
+| `publish` | no | `{ "target", "path", … }`. `target` is required when `publish` is set (e.g. `docs-repo`); other settings are kept for the publishing adapter (package C). |
+| `approval` | no | `always` (default): a person approves every new take. `auto-below-threshold`: approve automatically when the visual drift stays below `visualThreshold` (needs `visualThreshold`; used by B4). |
+| `visualThreshold` | no | 0–100: percentage of a step frame that may change before the step counts as changed (visual drift, B2). |
+| `masks` | no | Areas the visual compare ignores: `{ "x", "y", "width", "height", "step" }` in pixels of the step frame; `step` limits a mask to one step. |
+| `blockRelease` | no | Default `false`: a video that needs a person never blocks the release. `true` marks it `blocksRelease` in the check result (the pipeline wrapper, B4, decides what to do with it). |
+
+Unknown properties are errors (catches typos such as `shotlist`), except inside `publish`. Comments and trailing
+commas are allowed. The loader reports every problem at once, each with its place:
+
+```
+glasstake.json is not valid:
+  - videos[1] "export-pdf".shotList: required (the shot list folder, relative to the registry).
+  - videos[2] "auto".approval: "auto-below-threshold" needs a visualThreshold.
+```
+
+## `glasstake check`
+
+```
+glasstake check [<registry file or folder>] [--app <exe>] [--args <arguments>] [--out <folder>]
+                [--video <id>]... [--reshoot] [--step-delay <ms>] [--fps <n>] [--recordings <dir>]
+```
+
+For every video (or only the `--video` ones), one after the other:
+
+1. Load the shot list, put in the registry's app and then `--app`/`--args`.
+2. Run every check. Today that is the structural check (`structure`): the same run as `glasstake drift` (UI
+   Automation, every step compared with its baseline snapshot), writing `drift.json/html/png` and `run.json` into
+   `<out>/<id>/`.
+3. Classify the video by the worst effect among all reasons:
+
+| Reason kind | Source | Effect |
+|---|---|---|
+| step played, element unchanged | structure | none |
+| `moved` (position, size or parent changed) | structure | changed |
+| `changed` (name changed, weaker match, found only by picture) | structure | changed |
+| `no-baseline` on a step (a step with a target but no snapshot yet) | structure | changed |
+| `missing`, `failed`, `not-played` | structure | broken |
+| `no-baseline` for the whole list (never baselined) | structure | broken |
+| `shot-list` (folder or shotlist.json unreadable), `no-baseline` (explicit `baseline` folder missing) | registry | broken |
+| `error` (the check itself threw, e.g. the app did not start) | any | broken |
+
+A video that fails in any way is marked broken; the other videos are still checked. Real keyboard or mouse input
+during a run is reported as a warning on the video.
+
+Output in `--out` (default `<registry folder>/glasstake-runs/<time>`; pass `--out` in CI so the customer's repository
+stays clean):
+
+- `check.json`: `{ registry, created, videos: [{ id, title, status, reasons: [{ source, effect, kind, note, stepId }],
+  reports: { structure: "<id>/drift.html" }, warnings, blockRelease, blocksRelease, reshoot }], toReshoot,
+  needsPerson, blocksRelease, exitCode, summary }`. Statuses are `unchanged`, `changed`, `broken`.
+- `check.md`: a table per video with the reasons (up to 5, then "… and n more"), the videos to re-shoot, the broken
+  ones, and the re-shot versions pending approval. In GitHub Actions it is also appended to the job summary.
+- Exit code `0` when every video is unchanged, `2` when anything needs a person, `1` on errors (no registry, invalid
+  registry, bad options).
+
+With `--reshoot`, every `changed` video is re-shot with its anchored edits (the `glasstake reshoot` path), the new
+version is exported to `<out>/<id>/<id>.mp4` and listed as `reshoot: { state: "pending-approval", take, version,
+folder, export, clean, summary, privacy }`. Nothing is published. Every re-shot version is scanned by Privacy Shield
+(local OCR and secret detectors, as `scan_privacy`); the findings are saved as `Privacy.json` next to the version (so
+Studio and export warn too) and listed as `privacy: { scanned, findings, open, clean, items, error }` with masked
+values only. `open` counts medium and high findings. A version with open findings, or one that could not be scanned,
+stays pending and `check.md` says to redact it or confirm before approving. Broken videos are not re-shot (their shot list needs a fix
+first). A failed re-shoot is noted as `state: "failed"` and the others go on. The exit code stays 2: a person approves.
+
+## Adding a check (visual drift, B2)
+
+A check implements `IVideoCheck` (`Source`, `CheckAsync(VideoCheckContext)`) and returns `CheckReason`s, each with
+its own `Effect`; the video takes the worst. `VideoCheckContext` gives the registry entry (`visualThreshold`,
+`masks`), the prepared shot list, the shot list and baseline folders and the video's output folder. Pass the check to
+`RegistryCheck` next to `StructuralCheck` (CLI wiring: B3).

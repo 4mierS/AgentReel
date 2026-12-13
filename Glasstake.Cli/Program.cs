@@ -5,7 +5,9 @@ using System.Text.Json;
 using Glasstake.Capture;
 using Glasstake.Core;
 using Glasstake.Direct;
+using Glasstake.Direct.Registry;
 using Glasstake.Editing;
+using Glasstake.Editing.Privacy;
 using Glasstake.Editing.Shots;
 
 namespace Glasstake.Cli;
@@ -13,6 +15,7 @@ namespace Glasstake.Cli;
 /// <summary>
 /// glasstake &lt;command&gt; &lt;shot list folder&gt; [options]: shot lists in CI. The folder holds shotlist.json (and
 /// edits.json, baseline/ once taken), as saved by the MCP server or checked into the app's repository.
+/// glasstake check [&lt;registry&gt;]: the same drift check for every video listed in glasstake.json.
 /// Exit codes: 0 fine, 1 error, 2 needs a person (drift that changes the video, missing steps, dropped edits).
 /// </summary>
 public static class Program
@@ -23,12 +26,15 @@ public static class Program
 
     private const string Usage = """
         glasstake <command> <shot list folder> [options]
+        glasstake check [<registry>] [options]
 
         Commands:
           baseline   Play the shot list and store where each element is (and a picture of it) as the baseline.
           drift      Play it against the current build and compare every step with the baseline (drift.json/html/png).
           film       Play and record it (a take with shots.json).
           reshoot    Film it again and place the anchored edits (edits.json) on the new take; saves a version for review.
+          check      Check every video in the registry (glasstake.json, default: in the current folder) against the
+                     current build: unchanged, changed or broken. Writes check.json and check.md.
 
         Options:
           --app <exe>          The app to launch (overrides app.path; relative paths are taken from the current folder).
@@ -38,8 +44,11 @@ public static class Program
           --fps <n>            film/reshoot: frames per second, 1 to 30 (default 15).
           --step-delay <ms>    Pause after each step (default 300; film/reshoot 700).
           --recordings <dir>   Where takes are stored (default %LOCALAPPDATA%\Glasstake\Recordings).
+          --video <id>         check: only this video (repeat for more).
+          --reshoot            check: re-shoot the changed videos; the new versions wait for approval (nothing is
+                               published). Each is exported to <out>/<id>/<id>.mp4.
 
-        Exit codes: 0 fine, 1 error, 2 needs review (drift, missing steps, dropped edits).
+        Exit codes: 0 fine, 1 error, 2 needs review (drift, missing steps, dropped edits; check: any video not unchanged).
         """;
 
     [STAThread]
@@ -50,7 +59,7 @@ public static class Program
             //The work is async; the STA main thread only waits (WPF imaging in the editing code needs no dispatcher).
             return RunAsync(args).GetAwaiter().GetResult();
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or InvalidDataException or JsonException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or InvalidDataException or JsonException or RegistryException)
         {
             Console.Error.WriteLine("glasstake: " + ex.Message);
             return Error;
@@ -59,6 +68,18 @@ public static class Program
 
     internal static async Task<int> RunAsync(string[] args)
     {
+        if (args.Length >= 1 && args[0].Equals("check", StringComparison.OrdinalIgnoreCase))
+        {
+            //The registry is optional: glasstake.json in the current folder.
+            var registry = args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal) ? args[1] : null;
+            var checkOptions = Options.Parse(args.Skip(registry == null ? 1 : 2).ToArray());
+
+            if (checkOptions.Recordings != null)
+                Environment.SetEnvironmentVariable(RecordingStore.FolderVariable, Path.GetFullPath(checkOptions.Recordings));
+
+            return await CheckAsync(registry, checkOptions);
+        }
+
         if (args.Length < 2 || args[0] is "-h" or "--help" or "help")
         {
             Console.WriteLine(Usage);
@@ -68,6 +89,9 @@ public static class Program
         var command = args[0].ToLowerInvariant();
         var folder = Path.GetFullPath(args[1]);
         var options = Options.Parse(args.Skip(2).ToArray());
+
+        if (options.Reshoot || options.Videos.Count > 0)
+            throw new ArgumentException("--reshoot and --video belong to 'glasstake check'.");
 
         if (options.Recordings != null)
             Environment.SetEnvironmentVariable(RecordingStore.FolderVariable, Path.GetFullPath(options.Recordings));
@@ -80,7 +104,7 @@ public static class Program
             "drift" => await DriftAsync(list, folder, options),
             "film" => await FilmAsync(list, folder, options),
             "reshoot" => await ReshootAsync(list, folder, options),
-            _ => throw new ArgumentException($"Unknown command '{args[0]}'. Use baseline, drift, film or reshoot.")
+            _ => throw new ArgumentException($"Unknown command '{args[0]}'. Use baseline, drift, film, reshoot or check.")
         };
     }
 
@@ -109,12 +133,8 @@ public static class Program
         if (!list.Steps.Any(a => a.Target?.Snapshot != null))
             throw new InvalidOperationException($"\"{list.Name}\" has no baseline yet: run 'glasstake baseline' on the build to compare with.");
 
-        var (relative, output) = OutFolder(folder, options);
-        var run = await new ShotPlayer(new ShotRunOptions { StepDelayMs = options.StepDelayMs ?? 300, CropFolder = output, ContinueOnError = true, ShotListFolder = folder }).RunAsync(list);
-
-        var report = DriftReport.Build(list, run, relative);
-        report.Save(output, folder);
-        File.WriteAllText(Path.Combine(output, "run.json"), JsonSerializer.Serialize(run, ShotList.Json));
+        var (_, output) = OutFolder(folder, options);
+        var report = await StructuralCheck.RunDriftAsync(list, folder, output, options.StepDelayMs ?? 300);
 
         Console.WriteLine(report.Summary);
 
@@ -171,6 +191,145 @@ public static class Program
         return clean ? Ok : NeedsReview;
     }
 
+    private static async Task<int> CheckAsync(string? path, Options options)
+    {
+        if (options.Export != null)
+            throw new ArgumentException("check exports each re-shot version itself (<out>/<id>/<id>.mp4); --export is for film and reshoot.");
+
+        var registry = VideoRegistry.Load(path ?? Directory.GetCurrentDirectory());
+        var output = CheckFolder(registry, options);
+
+        var check = new RegistryCheck([new StructuralCheck(stepDelayMs: options.StepDelayMs ?? 300)])
+        {
+            Prepare = options.Apply,
+            Starting = video => Console.WriteLine($"Checking '{video.Id}'…")
+        };
+
+        var result = await check.RunAsync(registry, output, options.Videos);
+
+        if (options.Reshoot)
+            result = await ReshootChangedAsync(registry, check, result, output, options);
+
+        result.Save(output);
+
+        Console.WriteLine(result.Summary);
+
+        foreach (var video in result.Videos)
+        {
+            Console.WriteLine($"  {video.Id}: {video.Status.ToString().ToLowerInvariant()}{(video.BlocksRelease ? " (blocks release)" : "")}");
+
+            foreach (var reason in video.Reasons.Where(w => w.Effect != VideoStatus.Unchanged))
+                Console.WriteLine($"    {(reason.StepId == null ? "" : reason.StepId + " ")}{reason.Kind}: {reason.Note}");
+
+            foreach (var warning in video.Warnings)
+                Console.WriteLine("    Warning: " + warning);
+
+            if (video.Reshoot is { } shot)
+                Console.WriteLine(shot.State == PendingVersion.Pending
+                    ? $"    Re-shot: version '{shot.Version}' is pending approval{(shot.Export == null ? "" : $" ({Path.Combine(output, shot.Export)})")}."
+                    : $"    Re-shoot failed: {shot.Summary}");
+
+            if (video.Reshoot?.Privacy is { } privacy)
+                Console.WriteLine("    Privacy: " + privacy.Describe());
+        }
+
+        Console.WriteLine($"Result: {Path.Combine(output, CheckResult.MarkdownFile)}");
+        Summary(result.ToMarkdown());
+
+        return result.ExitCode;
+    }
+
+    /// <summary>
+    /// Re-shoots the changed videos with their anchored edits. Each new version waits for approval; nothing is
+    /// published. A failed re-shoot is noted on its video and the others go on.
+    /// </summary>
+    private static async Task<CheckResult> ReshootChangedAsync(VideoRegistry registry, RegistryCheck check, CheckResult result, string output, Options options)
+    {
+        var videos = new List<VideoResult>();
+
+        foreach (var video in result.Videos)
+        {
+            if (video.Status != VideoStatus.Changed)
+            {
+                videos.Add(video);
+                continue;
+            }
+
+            Console.WriteLine($"Re-shooting '{video.Id}'…");
+            PendingVersion pending;
+
+            try
+            {
+                var folder = registry.ShotListFolder(registry.Videos.First(f => f.Id == video.Id));
+                var list = check.Load(registry, folder);
+                var edits = ShotEdits.Load(folder);
+
+                await using var capture = new WgcCaptureService();
+                var shot = await ShotFilm.ReshootAsync(capture, list, edits, options.Film(folder), "CI");
+
+                var videoOut = Path.Combine(output, video.Id);
+                Directory.CreateDirectory(videoOut);
+                File.WriteAllText(Path.Combine(videoOut, "reshoot.txt"), shot.Summary);
+
+                var export = Path.Combine(videoOut, video.Id + ".mp4");
+                await RecordingExport.ExportAsync(shot.Version, RecordingExport.Parse(".mp4"), export);
+
+                var clean = shot.Film.Take.Steps.All(a => a.Played) && shot.Edits.Dropped.Count == 0;
+                var privacy = await ScanPrivacyAsync(shot.Version);
+                pending = new PendingVersion(PendingVersion.Pending, shot.Film.Recording.Id, shot.Version.Id, shot.Version.Folder,
+                    Path.GetRelativePath(output, export).Replace('\\', '/'), clean, shot.Summary, privacy);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                pending = new PendingVersion(PendingVersion.Failed, null, null, null, null, false, ex.Message);
+            }
+
+            videos.Add(video with { Reshoot = pending });
+        }
+
+        return result with { Videos = videos };
+    }
+
+    /// <summary>
+    /// Privacy Shield on a re-shot version, as scan_privacy does: local OCR, findings saved as Privacy.json next to the
+    /// version (so Studio and export warn too). A scan that cannot run is reported, not fatal.
+    /// </summary>
+    private static async Task<PrivacyCheck> ScanPrivacyAsync(Recording version)
+    {
+        try
+        {
+            var scan = await Task.Run(() => PrivacyScanner.ScanAsync(version.Frames));
+            PrivacyFiles.Write(version.Folder, new PrivacyRecord(DateTime.Now, scan.Language, scan.Frames, scan.FramesOcr, scan.Findings));
+            return Privacy(scan.Findings);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new PrivacyCheck(false, 0, 0, [], ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// The findings for check.json: masked values only, open = medium and high (what export warns about).
+    /// </summary>
+    internal static PrivacyCheck Privacy(IReadOnlyList<PrivacyFinding> findings) => new(true, findings.Count,
+        findings.Count(c => c.Severity >= PrivacySeverity.Medium),
+        findings.OrderByDescending(o => o.Severity).Select(s => string.Create(CultureInfo.InvariantCulture,
+            $"{s.Id} {RedactionPlan.Name(s.Kind)} ({s.Severity.ToString().ToLowerInvariant()}, {s.Masked}, {s.StartMs}–{s.EndMs} ms)")).ToList());
+
+    private static string CheckFolder(VideoRegistry registry, Options options)
+    {
+        if (options.Out != null)
+            return Path.GetFullPath(options.Out);
+
+        var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture);
+        return Path.Combine(registry.Folder, CheckRunsFolder, stamp);
+    }
+
+    /// <summary>
+    /// Default home of check results, next to the registry.
+    /// </summary>
+    public const string CheckRunsFolder = "glasstake-runs";
+
     private static async Task ExportAsync(Recording recording, Options options)
     {
         if (options.Export == null)
@@ -214,11 +373,16 @@ public static class Program
     private static string Warn(string? warning) => warning == null ? "" : $"\n\n> ⚠ {warning}";
 
     /// <summary>
+    /// Off in tests, which run inside a GitHub job but should not report into its summary.
+    /// </summary>
+    internal static bool WriteJobSummary { get; set; } = true;
+
+    /// <summary>
     /// Appends Markdown to the GitHub Actions job summary, when running there.
     /// </summary>
     private static void Summary(string markdown)
     {
-        var path = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
+        var path = WriteJobSummary ? Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY") : null;
 
         if (!string.IsNullOrEmpty(path))
             File.AppendAllText(path, markdown + "\n\n");
@@ -227,12 +391,28 @@ public static class Program
 
 internal sealed record Options(string? App, string? Arguments, string? Out, string? Export, int? Fps, int? StepDelayMs, string? Recordings)
 {
+    /// <summary>
+    /// check: re-shoot the changed videos.
+    /// </summary>
+    public bool Reshoot { get; init; }
+
+    /// <summary>
+    /// check: only these video ids.
+    /// </summary>
+    public IReadOnlyList<string> Videos { get; init; } = [];
+
     public static Options Parse(string[] args)
     {
         var options = new Options(null, null, null, null, null, null, null);
 
         for (var i = 0; i < args.Length; i++)
         {
+            if (args[i] == "--reshoot")
+            {
+                options = options with { Reshoot = true };
+                continue;
+            }
+
             var value = i + 1 < args.Length ? args[i + 1] : throw new ArgumentException($"{args[i]} needs a value.");
 
             options = args[i] switch
@@ -244,6 +424,7 @@ internal sealed record Options(string? App, string? Arguments, string? Out, stri
                 "--fps" => options with { Fps = Number(args[i], value, 1, 30) },
                 "--step-delay" => options with { StepDelayMs = Number(args[i], value, 0, 5000) },
                 "--recordings" => options with { Recordings = value },
+                "--video" => options with { Videos = [.. options.Videos, value] },
                 _ => throw new ArgumentException($"Unknown option '{args[i]}'.")
             };
 

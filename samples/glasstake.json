@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "videos": [
+    {
+      "id": "invoice-export",
+      "title": "Export an invoice as PNG",
+      "shotList": "shotlists/invoice-export",
+      "appVersion": "1.0.0",
+      "publishedAt": "2026-12-13T00:00:00Z",
+      "publish": { "target": "docs-repo", "path": "docs/videos/invoice-export.mp4" },
+      "approval": "always",
+      "visualThreshold": 1.0,
+      "masks": [ { "step": "saved", "x": 0, "y": 0, "width": 120, "height": 24 } ],
+      "blockRelease": false
+    }
+  ]
+}
