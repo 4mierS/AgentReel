@@ -1,0 +1,24 @@
+{
+  // The GitHub Action demo (.github/workflows/action-demo.yml): the release demo's two videos of the WPF sample app,
+  // checked against its next release (--v2) through action/. export-png asks for auto approval below a 3 % visual
+  // score, but v2 moves Export and renames Customer, so the rule leaves it to a person: pending. invoice-export clicks
+  // Refresh, which v2 removed: broken. Publishing is a dry run into docs-demo-b4/ of this repository.
+  "version": 1,
+  "videos": [
+    {
+      "id": "export-png",
+      "title": "Save an invoice as PNG",
+      "shotList": "../shotlists/export-png",
+      "appVersion": "1.0.0",
+      "approval": "auto-below-threshold",
+      "visualThreshold": 3,
+      "publish": { "target": "docs-repo", "path": "docs-demo-b4/videos/export-png.mp4", "guide": "docs-demo-b4/guides/export-png", "base": "main" }
+    },
+    {
+      "id": "invoice-export",
+      "title": "Export an invoice as PNG",
+      "shotList": "../shotlists/invoice-export",
+      "appVersion": "1.0.0"
+    }
+  ]
+}

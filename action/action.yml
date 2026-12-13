@@ -1,0 +1,264 @@
+name: Glasstake check
+description: >-
+  Keeps how-to videos and text guides of a Windows app current on every release: checks every video in the registry
+  (glasstake.json) against the new build, re-shoots the changed ones, and proposes them to the docs repository as one
+  pull request per video. Nothing is published without approval. Never fails the job unless a video with
+  "blockRelease" needs a person.
+author: Glasstake
+
+inputs:
+  registry:
+    description: The registry (glasstake.json, or the folder that holds it), relative to the workspace.
+    default: .
+  app:
+    description: The app build to check (exe), in place of the registry's and shot lists' app.
+    default: ''
+  args:
+    description: The app's command line.
+    default: ''
+  videos:
+    description: Only these video ids (separated by spaces or commas). Default all.
+    default: ''
+  reshoot:
+    description: Re-shoot the changed videos (true) or only check (false).
+    default: 'true'
+  publish:
+    description: >-
+      What to do with re-shot versions: "pull-request" (approved ones as pull requests, pending ones as the "pending"
+      input says), "dry-run" (show what would change) or "none".
+    default: pull-request
+  pending:
+    description: >-
+      Versions that wait for approval: "draft" proposes each as a draft pull request (review and merge it in the docs
+      repository to approve), "skip" leaves them in the artifacts only (approve with glasstake approve).
+    default: draft
+  merge-auto-approved:
+    description: Merge the pull requests of versions the auto-below-threshold rule approved (needs a token that may merge).
+    default: 'false'
+  token:
+    description: Token for pushing to the docs repository and opening pull requests (contents and pull-requests write).
+    default: ${{ github.token }}
+  glasstake:
+    description: Path to a glasstake.exe to use instead of building it from this action's source.
+    default: ''
+  download-url:
+    description: URL of a zip with glasstake.exe to use instead of building (e.g. a release asset).
+    default: ''
+  dotnet-version:
+    description: .NET SDK used to build glasstake.
+    default: 9.0.x
+  out:
+    description: Where results go (check.json/md, MP4s, guides, reports, glasstake.state.json). Default runner.temp/glasstake.
+    default: ''
+  step-delay:
+    description: Pause after each step in ms (default 300; films use 700).
+    default: ''
+  language:
+    description: Language of the guides' step texts (en or de).
+    default: en
+  upload:
+    description: Upload the results as an artifact.
+    default: 'true'
+  artifact-name:
+    description: Name of the uploaded artifact.
+    default: glasstake
+  upload-recordings:
+    description: Also upload the raw takes and versions (big; needed to review a version in Studio on another machine).
+    default: 'false'
+  fail-on-error:
+    description: Fail the job when glasstake itself fails (invalid registry, tool error). Default only a warning.
+    default: 'false'
+
+outputs:
+  folder:
+    description: The results folder.
+    value: ${{ steps.check.outputs.folder }}
+  check-exit-code:
+    description: glasstake check's exit code (0 all unchanged, 2 something needs a person, 1 error).
+    value: ${{ steps.check.outputs.exit-code }}
+  status-exit-code:
+    description: glasstake status's exit code (0 nothing waits, 2 something waits for a person, 3 a blockRelease video does, 1 error).
+    value: ${{ steps.status.outputs.exit-code }}
+  changed:
+    description: Ids of the changed videos, comma separated.
+    value: ${{ steps.status.outputs.changed }}
+  pending:
+    description: Ids of the videos that wait for approval, comma separated.
+    value: ${{ steps.status.outputs.pending }}
+  blocks-release:
+    description: "'true' when a video with blockRelease needs a person."
+    value: ${{ steps.status.outputs.blocks-release }}
+
+runs:
+  using: composite
+  steps:
+    - name: Windows only
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        echo "::error::Glasstake drives and films Windows apps: run this job on windows-latest or a self-hosted Windows runner with an interactive desktop."
+        exit 1
+
+    - name: Set up .NET
+      if: inputs.glasstake == '' && inputs.download-url == ''
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: ${{ inputs.dotnet-version }}
+
+    - name: Get glasstake
+      id: tool
+      shell: pwsh
+      env:
+        GT_EXE: ${{ inputs.glasstake }}
+        GT_URL: ${{ inputs.download-url }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:GT_EXE) {
+          $exe = (Resolve-Path $env:GT_EXE).Path
+        } elseif ($env:GT_URL) {
+          $dir = Join-Path $env:RUNNER_TEMP 'glasstake-tool'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WebRequest -Uri $env:GT_URL -OutFile (Join-Path $dir 'glasstake.zip')
+          Expand-Archive -Path (Join-Path $dir 'glasstake.zip') -DestinationPath $dir -Force
+          $exe = (Get-ChildItem $dir -Recurse -Filter glasstake.exe | Select-Object -First 1).FullName
+          if (-not $exe) { throw "The zip at $env:GT_URL has no glasstake.exe." }
+        } else {
+          $project = Join-Path $env:GITHUB_ACTION_PATH '..\Glasstake.Cli\Glasstake.Cli.csproj'
+          $dir = Join-Path $env:RUNNER_TEMP 'glasstake-tool'
+          dotnet build $project -c Release -o $dir --nologo -v quiet
+          if ($LASTEXITCODE -ne 0) { throw "Building glasstake failed ($LASTEXITCODE)." }
+          $exe = Join-Path $dir 'glasstake.exe'
+        }
+        Write-Host "glasstake: $exe"
+        "exe=$exe" >> $env:GITHUB_OUTPUT
+
+    - name: Check, re-shoot
+      id: check
+      shell: pwsh
+      env:
+        GT: ${{ steps.tool.outputs.exe }}
+        GT_REGISTRY: ${{ inputs.registry }}
+        GT_APP: ${{ inputs.app }}
+        GT_ARGS: ${{ inputs.args }}
+        GT_VIDEOS: ${{ inputs.videos }}
+        GT_RESHOOT: ${{ inputs.reshoot }}
+        GT_OUT: ${{ inputs.out }}
+        GT_DELAY: ${{ inputs.step-delay }}
+        GT_LANGUAGE: ${{ inputs.language }}
+      run: |
+        $out = if ($env:GT_OUT) { [IO.Path]::GetFullPath($env:GT_OUT) } else { Join-Path $env:RUNNER_TEMP 'glasstake' }
+        New-Item -ItemType Directory -Force $out | Out-Null
+        # Takes and versions stay out of the customer's repository and the user profile.
+        $a = @('check', $env:GT_REGISTRY, '--out', $out, '--recordings', (Join-Path $out 'recordings'))
+        if ($env:GT_RESHOOT -eq 'true') { $a += @('--reshoot', '--state', (Join-Path $out 'glasstake.state.json'), '--language', $env:GT_LANGUAGE) }
+        if ($env:GT_APP) { $a += @('--app', $env:GT_APP) }
+        if ($env:GT_ARGS) { $a += @('--args', $env:GT_ARGS) }
+        if ($env:GT_DELAY) { $a += @('--step-delay', $env:GT_DELAY) }
+        foreach ($id in ($env:GT_VIDEOS -split '[,\s]+' | Where-Object { $_ })) { $a += @('--video', $id) }
+
+        & $env:GT @a
+        $code = $LASTEXITCODE
+        Write-Host "glasstake check: exit code $code"
+        if ($code -eq 1) { Write-Host "::error::glasstake check failed; see the log above." }
+        "exit-code=$code" >> $env:GITHUB_OUTPUT
+        "folder=$out" >> $env:GITHUB_OUTPUT
+        exit 0
+
+    - name: Publish
+      id: publish
+      if: inputs.publish != 'none' && inputs.reshoot == 'true' && steps.check.outputs.exit-code == '2'
+      shell: pwsh
+      env:
+        GT: ${{ steps.tool.outputs.exe }}
+        GT_REGISTRY: ${{ inputs.registry }}
+        GT_OUT: ${{ steps.check.outputs.folder }}
+        GT_PUBLISH: ${{ inputs.publish }}
+        GT_PENDING: ${{ inputs.pending }}
+        GT_VIDEOS: ${{ inputs.videos }}
+        GLASSTAKE_GITHUB_TOKEN: ${{ inputs.token }}
+      run: |
+        $a = @('publish', $env:GT_REGISTRY, '--check', $env:GT_OUT, '--state', (Join-Path $env:GT_OUT 'glasstake.state.json'), '--pending', $env:GT_PENDING)
+        if ($env:GT_PUBLISH -eq 'dry-run') { $a += '--dry-run' }
+        elseif ($env:GT_PUBLISH -ne 'pull-request') { Write-Host "::error::publish must be pull-request, dry-run or none, not '$env:GT_PUBLISH'."; "exit-code=1" >> $env:GITHUB_OUTPUT; exit 0 }
+        foreach ($id in ($env:GT_VIDEOS -split '[,\s]+' | Where-Object { $_ })) { $a += @('--video', $id) }
+
+        # Only videos with a "publish" entry can be published; without any there is nothing to do.
+        $file = if (Test-Path $env:GT_REGISTRY -PathType Container) { Join-Path $env:GT_REGISTRY 'glasstake.json' } else { $env:GT_REGISTRY }
+        $registry = Get-Content $file -Raw
+        if ($registry -notmatch '"publish"\s*:') { Write-Host "No video has a publish entry: nothing to publish."; "exit-code=0" >> $env:GITHUB_OUTPUT; exit 0 }
+
+        & $env:GT @a
+        $code = $LASTEXITCODE
+        Write-Host "glasstake publish: exit code $code"
+        if ($code -eq 1) { Write-Host "::error::glasstake publish failed for a video; see the log above." }
+        "exit-code=$code" >> $env:GITHUB_OUTPUT
+        exit 0
+
+    - name: Merge auto-approved pull requests
+      if: inputs.merge-auto-approved == 'true' && inputs.publish == 'pull-request' && steps.publish.outcome == 'success'
+      shell: pwsh
+      env:
+        GT_OUT: ${{ steps.check.outputs.folder }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        $file = Join-Path $env:GT_OUT 'glasstake.state.json'
+        if (-not (Test-Path $file)) { exit 0 }
+        $state = Get-Content $file -Raw | ConvertFrom-Json
+        foreach ($video in $state.videos) {
+          $pr = $video.publish.pullRequest
+          if ($video.decision.by -ne 'auto' -or $video.state -ne 'published' -or -not $pr) { continue }
+          if ($pr -notmatch '^https://[^/]+/([^/]+/[^/]+)/pull/(\d+)$') { Write-Host "::warning::$($video.id): cannot read $pr"; continue }
+          gh api -X PUT "repos/$($Matches[1])/pulls/$($Matches[2])/merge" -f merge_method=squash -f commit_title="Glasstake: update $($video.id) (auto-approved: $($video.auto))" | Out-Null
+          if ($LASTEXITCODE -eq 0) { Write-Host "$($video.id): merged $pr" } else { Write-Host "::warning::$($video.id): could not merge $pr" }
+        }
+        exit 0
+
+    - name: Approvals and release gate
+      id: status
+      if: always() && steps.check.outputs.folder != ''
+      shell: pwsh
+      env:
+        GT: ${{ steps.tool.outputs.exe }}
+        GT_REGISTRY: ${{ inputs.registry }}
+        GT_OUT: ${{ steps.check.outputs.folder }}
+      run: |
+        $state = Join-Path $env:GT_OUT 'glasstake.state.json'
+        & $env:GT status $env:GT_REGISTRY --check $env:GT_OUT --state $state
+        $code = $LASTEXITCODE
+        "exit-code=$code" >> $env:GITHUB_OUTPUT
+
+        $check = if (Test-Path (Join-Path $env:GT_OUT 'check.json')) { Get-Content (Join-Path $env:GT_OUT 'check.json') -Raw | ConvertFrom-Json } else { $null }
+        $changed = @($check.videos | Where-Object status -eq 'changed' | ForEach-Object id) -join ','
+        $pending = if (Test-Path $state) { @((Get-Content $state -Raw | ConvertFrom-Json).videos | Where-Object state -eq 'pending' | ForEach-Object id) -join ',' } else { '' }
+        "changed=$changed" >> $env:GITHUB_OUTPUT
+        "pending=$pending" >> $env:GITHUB_OUTPUT
+        "blocks-release=$(if ($code -eq 3) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
+        exit 0
+
+    - name: Upload results
+      if: always() && inputs.upload == 'true' && steps.check.outputs.folder != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: |
+          ${{ steps.check.outputs.folder }}
+          ${{ inputs.upload-recordings != 'true' && format('!{0}/recordings', steps.check.outputs.folder) || '' }}
+        if-no-files-found: warn
+
+    - name: Release gate
+      if: always()
+      shell: pwsh
+      env:
+        GT_STATUS: ${{ steps.status.outputs.exit-code }}
+        GT_CHECK: ${{ steps.check.outputs.exit-code }}
+        GT_PUBLISH: ${{ steps.publish.outputs.exit-code }}
+        GT_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+      run: |
+        if ($env:GT_STATUS -eq '3') {
+          Write-Host "::error::A video with blockRelease needs a person (see the job summary): approve or fix it before releasing."
+          exit 1
+        }
+        $errors = @($env:GT_CHECK, $env:GT_PUBLISH, $env:GT_STATUS) -contains '1'
+        if ($errors -and $env:GT_FAIL_ON_ERROR -eq 'true') { Write-Host "::error::glasstake failed (fail-on-error is on)."; exit 1 }
+        if ($errors) { Write-Host "::warning::glasstake reported an error (see above); the release is not blocked." }
+        exit 0

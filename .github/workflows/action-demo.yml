@@ -1,0 +1,143 @@
+name: Action demo
+
+# The composite action (action/) end to end on the WPF sample app, as a customer's release job would use it:
+#
+#   1. baseline   v1 is the published build: baseline both shot lists (what the customer has committed).
+#   2. action     uses: ./action against the next release (--v2): check → re-shoot changed → publish (dry run) →
+#                 approvals → job summary → artifact. export-png is changed; its auto-below-threshold rule refuses
+#                 (the look changed beyond 3 %), so it waits for approval. invoice-export is broken. The job must pass:
+#                 no video blocks the release.
+#   3. approve    glasstake approve export-png on the action's state file, then publish --dry-run takes it.
+#   4. gate       the action again with a registry where the broken video has blockRelease: the action must fail.
+#
+# Registry: samples/action-demo/glasstake.json. Real pull requests into a docs repository are C2's demo.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - action/**
+      - .github/workflows/action-demo.yml
+      - samples/action-demo/**
+      - Glasstake.Cli/**
+      - Glasstake.Direct/Registry/**
+
+permissions:
+  contents: read
+
+jobs:
+  action:
+    runs-on: windows-latest
+    env:
+      SHOTS: ${{ github.workspace }}\samples\shotlists\export-png
+      INVOICE: ${{ github.workspace }}\samples\shotlists\invoice-export
+      APP: ${{ github.workspace }}\Glasstake.Direct.SampleApp\bin\Release\net9.0-windows10.0.19041.0\Glasstake.Direct.SampleApp.exe
+      CLI: ${{ github.workspace }}\Glasstake.Cli\bin\Release\net9.0-windows10.0.19041.0\glasstake.exe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Build the sample app (the customer's build)
+        run: |
+          dotnet build Glasstake.Cli/Glasstake.Cli.csproj -c Release
+          dotnet build Glasstake.Direct.SampleApp/Glasstake.Direct.SampleApp.csproj -c Release
+
+      # In a real project the baselines are committed; here v1 is the published build.
+      - name: Baseline v1
+        shell: pwsh
+        run: |
+          foreach ($list in $env:SHOTS, $env:INVOICE) {
+            & $env:CLI baseline $list --app $env:APP
+            if ($LASTEXITCODE -ne 0) { throw "baseline of $list failed ($LASTEXITCODE)" }
+          }
+          # The dry run compares with main: give the checkout a local main.
+          git branch -f main origin/main
+
+      - name: Glasstake action against v2
+        id: glasstake
+        uses: ./action
+        with:
+          registry: samples/action-demo
+          app: ${{ env.APP }}
+          args: --v2
+          publish: dry-run
+          artifact-name: action-demo
+
+      - name: Expect export-png pending, invoice-export broken, release not blocked
+        shell: pwsh
+        env:
+          OUT: ${{ steps.glasstake.outputs.folder }}
+          CHECK_CODE: ${{ steps.glasstake.outputs.check-exit-code }}
+          STATUS_CODE: ${{ steps.glasstake.outputs.status-exit-code }}
+          CHANGED: ${{ steps.glasstake.outputs.changed }}
+          PENDING: ${{ steps.glasstake.outputs.pending }}
+          BLOCKS: ${{ steps.glasstake.outputs.blocks-release }}
+        run: |
+          Write-Host "check $env:CHECK_CODE, status $env:STATUS_CODE, changed '$env:CHANGED', pending '$env:PENDING', blocks '$env:BLOCKS'"
+          if ($env:CHECK_CODE -ne '2') { throw "check should need a person (2), got $env:CHECK_CODE" }
+          if ($env:STATUS_CODE -ne '2') { throw "status should be 2 (waits, does not block), got $env:STATUS_CODE" }
+          if ($env:CHANGED -ne 'export-png') { throw "changed should be export-png, is '$env:CHANGED'" }
+          if ($env:PENDING -ne 'export-png') { throw "pending should be export-png, is '$env:PENDING'" }
+          if ($env:BLOCKS -ne 'false') { throw "nothing should block the release" }
+
+          $state = Get-Content "$env:OUT\glasstake.state.json" -Raw | ConvertFrom-Json
+          $png = $state.videos | Where-Object id -eq 'export-png'
+          $png | ConvertTo-Json -Depth 5 | Write-Host
+          if ($png.state -ne 'pending') { throw "export-png should be pending, is $($png.state)" }
+          if ($png.auto -notlike 'needs a person*') { throw "the auto rule should leave export-png to a person: $($png.auto)" }
+          if (-not $png.review.run) { throw "no CI run link in the state" }
+          if (-not (Test-Path $png.export)) { throw "the re-shot MP4 is missing: $($png.export)" }
+          if (-not (Test-Path "$env:OUT\check.md")) { throw "no check.md" }
+
+      - name: Approve export-png, publish takes it (dry run)
+        shell: pwsh
+        env:
+          OUT: ${{ steps.glasstake.outputs.folder }}
+        run: |
+          $gt = Join-Path $env:RUNNER_TEMP 'glasstake-tool\glasstake.exe'
+          $state = Join-Path $env:OUT 'glasstake.state.json'
+          & $gt publish samples/action-demo --state $state --dry-run --video export-png
+          if ($LASTEXITCODE -ne 2) { throw "a pending version must not be published (expected 2, got $LASTEXITCODE)" }
+          & $gt approve export-png --registry samples/action-demo --state $state --by ci-demo --note "looks right" --accept-privacy
+          if ($LASTEXITCODE -ne 0) { throw "approve failed ($LASTEXITCODE)" }
+          & $gt publish samples/action-demo --state $state --dry-run --video export-png
+          if ($LASTEXITCODE -ne 0) { throw "the approved version should be planned for publishing (got $LASTEXITCODE)" }
+          & $gt status samples/action-demo --check $env:OUT --state $state
+          Write-Host "status after approval: $LASTEXITCODE (2: invoice-export is still broken)"
+          if ($LASTEXITCODE -ne 2) { throw "expected 2" }
+          exit 0
+
+      - name: A blockRelease video that needs a person fails the action
+        shell: pwsh
+        run: |
+          (Get-Content samples/action-demo/glasstake.json -Raw) -replace '"appVersion": "1.0.0"\s*\}', '"appVersion": "1.0.0", "blockRelease": true }' |
+            Set-Content samples/action-demo/glasstake.json
+          Get-Content samples/action-demo/glasstake.json | Write-Host
+
+      - name: Glasstake action, blocking video broken
+        id: blocked
+        continue-on-error: true
+        uses: ./action
+        with:
+          registry: samples/action-demo
+          app: ${{ env.APP }}
+          args: --v2
+          videos: invoice-export
+          reshoot: 'false'
+          publish: none
+          out: ${{ runner.temp }}\blocked
+          artifact-name: action-demo-blocked
+
+      - name: Expect the release gate to fail
+        shell: pwsh
+        env:
+          OUTCOME: ${{ steps.blocked.outcome }}
+          BLOCKS: ${{ steps.blocked.outputs.blocks-release }}
+        run: |
+          Write-Host "outcome $env:OUTCOME, blocks-release $env:BLOCKS"
+          if ($env:OUTCOME -ne 'failure' -or $env:BLOCKS -ne 'true') { throw "the action should fail when a blockRelease video is broken" }
