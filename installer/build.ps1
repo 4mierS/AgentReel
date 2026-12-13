@@ -44,6 +44,61 @@ function Get-Version([string]$file) {
 }
 
 New-Item -ItemType Directory $publish | Out-Null
+$from = @{}        # relative path -> the part whose copy is in the merged folder
+$unversioned = @() # differing files without a version, decided after the versioned ones
+foreach ($part in Get-ChildItem $parts -Directory) {
+    foreach ($file in Get-ChildItem $part.FullName -Recurse -File) {
+        $relative = [IO.Path]::GetRelativePath($part.FullName, $file.FullName)
+        $target = Join-Path $publish $relative
+        if (-not (Test-Path $target)) {
+            New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+            Copy-Item $file.FullName $target
+            $from[$relative] = $part.Name
+            continue
+        }
+        if ((Get-FileHash $file.FullName).Hash -eq (Get-FileHash $target).Hash) { continue }
+
+        $new = Get-Version $file.FullName
+        $old = Get-Version $target
+        if (-not $new -or -not $old) {
+            $unversioned += [pscustomobject]@{ Relative = $relative; Part = $part.Name; File = $file.FullName }
+            continue
+        }
+        if ($new -gt $old) {
+            Write-Host "  $relative`: $old -> $new ($($part.Name))"
+            Copy-Item $file.FullName $target -Force
+            $from[$relative] = $part.Name
+        }
+    }
+}
+
+# A resource-only DLL (System.Diagnostics.EventLog.Messages.dll) goes with the assembly it belongs to.
+foreach ($item in $unversioned) {
+    $companion = $item.Relative -replace '\.Messages\.dll$', '.dll'
+    if ($companion -eq $item.Relative -or -not $from.ContainsKey($companion)) {
+        throw "$($item.Relative) differs between the programs and has no version to choose by."
+    }
+    if ($from[$companion] -eq $item.Part) {
+        Write-Host "  $($item.Relative): from $($item.Part), like $companion"
+        Copy-Item $item.File (Join-Path $publish $item.Relative) -Force
+        $from[$item.Relative] = $item.Part
+    }
+}
+Remove-Item $parts -Recurse -Force }
+
+foreach ($project in 'Glasstake.Studio', 'Glasstake.Cli', 'Glasstake.Mcp') {
+    dotnet publish (Join-Path $root "$project\$project.csproj") -c $Configuration -r $Runtime --self-contained true `
+        -o (Join-Path $parts $project) -p:DebugType=none -p:SatelliteResourceLanguages=de
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish $project failed." }
+}
+
+function Get-Version([string]$file) {
+    $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
+    if ($info.FileMajorPart -eq 0 -and $info.FileMinorPart -eq 0 -and $info.FileBuildPart -eq 0 -and $info.FilePrivatePart -eq 0) { return $null }
+    [version]::new($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart)
+}
+
+New-Item -ItemType Directory $publish | Out-Null
 foreach ($part in Get-ChildItem $parts -Directory) {
     foreach ($file in Get-ChildItem $part.FullName -Recurse -File) {
         $relative = [IO.Path]::GetRelativePath($part.FullName, $file.FullName)
