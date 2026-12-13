@@ -373,6 +373,17 @@ public class PublishGitHubApiTests
         Assert.Contains("403 Resource not accessible by integration", ex.Message);
         Assert.Contains("token", ex.Message);
     }
+
+    [Fact]
+    public async Task Publish_github_refusing_actions_pull_requests_names_the_repository_setting()
+    {
+        var api = new GitHubPullRequests("t", null, new Handler((_, _) => (HttpStatusCode.Forbidden, """{ "message": "GitHub Actions is not permitted to create or approve pull requests." }""")));
+
+        var ex = await Assert.ThrowsAsync<PublishException>(() => api.CreateAsync("acme/docs", "glasstake/export", "main", "t", "b", false));
+
+        Assert.Contains("403 GitHub Actions is not permitted", ex.Message);
+        Assert.Contains("Allow GitHub Actions to create and approve pull requests", ex.Message);
+    }
 }
 
 public class PublishRunTests

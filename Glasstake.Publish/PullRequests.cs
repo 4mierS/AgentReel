@@ -93,9 +93,11 @@ public sealed class GitHubPullRequests : IPullRequestApi
             if (!response.IsSuccessStatusCode)
             {
                 var text = await response.Content.ReadAsStringAsync(cancellationToken);
-                var hint = (int)response.StatusCode is 401 or 403 or 404
-                    ? " Check that the token can write pull requests and contents of this repository."
-                    : "";
+                var hint = text.Contains("not permitted to create or approve pull requests", StringComparison.OrdinalIgnoreCase)
+                    ? " The branch is pushed. A repository admin must allow it: Settings > Actions > General > Workflow permissions > \"Allow GitHub Actions to create and approve pull requests\" (or use a token that is not GITHUB_TOKEN)."
+                    : (int)response.StatusCode is 401 or 403 or 404
+                        ? " Check that the token can write pull requests and contents of this repository."
+                        : "";
                 throw new PublishException($"GitHub {method} {path.Split('?')[0]} failed: {(int)response.StatusCode} {Message(text)}{hint}");
             }
 
