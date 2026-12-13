@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Automation;
+using Glasstake.Direct.Setup;
 using Glasstake.Direct.Visual;
 
 namespace Glasstake.Direct;
@@ -66,6 +67,25 @@ public sealed record ShotRunOptions
     /// these frames with the baseline's.
     /// </summary>
     public string? StepFramesFolder { get; init; }
+
+    /// <summary>
+    /// Resizes the app window to the shot list's <see cref="ShotList.Window"/> before step 1 (when it has one), so
+    /// frames compare with the baseline's on a screen of another size. The window is measured either way
+    /// (<see cref="ShotRun.Window"/>), which is what a baseline records.
+    /// </summary>
+    public bool FitWindow { get; init; } = true;
+
+    /// <summary>
+    /// When fitting, prefers a screen other than the primary one if one is big enough (the primary screen of a desk
+    /// machine is not filmed). A machine with one screen uses that one.
+    /// </summary>
+    public bool AvoidPrimaryScreen { get; init; } = true;
+
+    /// <summary>
+    /// Runs the shot list's <see cref="ShotList.Setup"/> before step 1. Off only for tests and tools that play steps of
+    /// an app that is already in shape.
+    /// </summary>
+    public bool RunSetup { get; init; } = true;
 }
 
 public enum StepStatus
@@ -85,15 +105,31 @@ public sealed record StepResult(string StepId, ShotAction Action, StepStatus Sta
 public sealed record StepSpan(string StepId, long StartMs, long EndMs);
 
 /// <param name="StrayInput">Real keyboard and mouse input during the run, per step (empty when nobody touched anything).</param>
-public sealed record ShotRun(string ShotList, DateTime Started, int ProcessId, IReadOnlyList<StepResult> Steps, IReadOnlyList<StrayInput>? StrayInput = null)
+/// <param name="Setup">How the setup commands and steps went (none when the list has no setup).</param>
+/// <param name="Window">The app window's size when step 1 started, and whether it was fitted to the list's size.</param>
+public sealed record ShotRun(string ShotList, DateTime Started, int ProcessId, IReadOnlyList<StepResult> Steps, IReadOnlyList<StrayInput>? StrayInput = null, IReadOnlyList<SetupResult>? Setup = null, WindowFit? Window = null)
 {
     /// <summary>
-    /// Set when someone used the keyboard or mouse during the run: the run (and a video of it) may not show what the
-    /// shot list says.
+    /// Set when the run (and a video of it) may not show what the shot list says: someone used the keyboard or mouse,
+    /// the setup failed, or the window does not have the baseline's size or scale.
     /// </summary>
-    public string? Warning => Direct.StrayInput.Warning(StrayInput);
+    public string? Warning
+    {
+        get
+        {
+            var parts = new[] { SetupFailure, Direct.StrayInput.Warning(StrayInput), Window?.Note }.Where(w => w != null).ToList();
+            return parts.Count == 0 ? null : string.Join(" ", parts);
+        }
+    }
 
-    public bool Succeeded => Steps.All(a => a.Status == StepStatus.Done);
+    /// <summary>
+    /// The failed setup command or step, in a sentence; null when the setup went through (or there was none).
+    /// </summary>
+    public string? SetupFailure => Setup?.FirstOrDefault(f => f.Status == StepStatus.Failed) is { } failed
+        ? $"The setup failed at \"{failed.Id}\" ({failed.What}): {failed.Error ?? "it did not finish"}. No step was played."
+        : null;
+
+    public bool Succeeded => Steps.All(a => a.Status == StepStatus.Done) && (Setup?.All(a => a.Status == StepStatus.Done) ?? true);
 
     public long DurationMs => Steps.Count == 0 ? 0 : Steps.Max(m => m.EndMs);
 
@@ -114,18 +150,59 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
         var watch = Stopwatch.StartNew();
         var started = DateTime.Now;
         var results = new List<StepResult>();
+        var secrets = new Secrets();
         Process? launched = null;
         Uia? uia = null;
+        WindowFit? fit = null;
         using var input = _options.WatchInput ? InputWatch.Start() : null;
         var frames = _options.StepFramesFolder == null ? null : new StepFrames(_options.StepFramesFolder);
         frames?.Reset();
-
-        //Attach right away when the list does not start the app itself.
-        if (list.Steps[0].Action != ShotAction.Launch)
-            uia = Attach(list.App);
+        ShotRun run;
 
         try
         {
+            run = await PlayAllAsync();
+        }
+        finally
+        {
+            if (launched != null && _options.CloseAppAtEnd)
+                Close(launched, uia);
+        }
+
+        if (hooks != null)
+            await hooks.OnRunEnd(run, token);
+
+        return run;
+
+        async Task<ShotRun> PlayAllAsync()
+        {
+            List<SetupResult>? setup = null;
+
+            if (_options.RunSetup && list.Setup is { IsEmpty: false })
+            {
+                (setup, launched, uia) = await SetupAsync(list, secrets, input, watch, token);
+
+                if (setup.Any(a => a.Status != StepStatus.Done))
+                {
+                    //The app is not in the known state: playing would film (or compare) something else.
+                    var failure = setup.First(f => f.Status != StepStatus.Done);
+
+                    for (var i = 0; i < list.Steps.Count; i++)
+                        results.Add(new StepResult(list.Steps[i].Id, list.Steps[i].Action, i == 0 ? StepStatus.Failed : StepStatus.Skipped, watch.ElapsedMilliseconds, watch.ElapsedMilliseconds,
+                            Error: i == 0 ? $"The setup failed at \"{failure.Id}\": {failure.Error}" : null));
+
+                    return new ShotRun(list.Name, started, uia?.ProcessId ?? 0, results, input?.Counts() ?? [], setup);
+                }
+            }
+
+            //Attach right away when the list does not start the app itself.
+            if (uia == null && list.Steps[0].Action != ShotAction.Launch)
+                uia = Attach(list.App);
+
+            //An app that is up before step 1 (attached, or started for the setup) gets its size now.
+            if (uia != null)
+                fit = Fit(list, uia);
+
             var failed = false;
 
             foreach (var step in list.Steps)
@@ -150,7 +227,12 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
                 {
                     if (step.Action == ShotAction.Launch)
                     {
-                        (launched, uia) = await LaunchAsync(list.App, token);
+                        //Started for the setup already: this step only starts filming.
+                        if (uia == null)
+                            (launched, uia) = await LaunchAsync(list.App, token);
+
+                        //Before the camera starts, so the whole take has the baseline's size.
+                        fit ??= Fit(list, uia);
 
                         if (hooks != null)
                         {
@@ -165,7 +247,7 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
                         if (uia == null)
                             throw new InvalidOperationException("The app is not running: the shot list neither launches it nor finds its window.");
 
-                        result = await PlayAsync(uia, step, start, watch, token);
+                        result = await PlayAsync(uia, Resolve(step, secrets), start, watch, token);
                     }
 
                     if (step.Expect != null && result.Status == StepStatus.Done)
@@ -180,9 +262,9 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
                     result = result with { EndMs = watch.ElapsedMilliseconds };
                 }
                 //COMException: a UI Automation call timed out (the app hangs, or a modal call still blocks it).
-                catch (Exception ex) when (ex is InvalidOperationException or ElementNotAvailableException or ArgumentException or TimeoutException or ElementNotEnabledException or IOException or System.Runtime.InteropServices.COMException)
+                catch (Exception ex) when (IsStepFailure(ex))
                 {
-                    result = new StepResult(step.Id, step.Action, StepStatus.Failed, start, watch.ElapsedMilliseconds, Error: ex.Message);
+                    result = new StepResult(step.Id, step.Action, StepStatus.Failed, start, watch.ElapsedMilliseconds, Error: secrets.Mask(ex.Message));
                 }
 
                 if (result.Status == StepStatus.Failed)
@@ -193,22 +275,104 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
                 if (hooks != null)
                     await hooks.OnStepEnd(step, result, token);
             }
+
+            return new ShotRun(list.Name, started, uia?.ProcessId ?? 0, results, input?.Counts() ?? [], setup, fit);
         }
-        finally
-        {
-            if (launched != null && _options.CloseAppAtEnd)
-                Close(launched, uia);
-        }
-
-        var run = new ShotRun(list.Name, started, uia?.ProcessId ?? 0, results, input?.Counts() ?? []);
-
-        if (hooks != null)
-            await hooks.OnRunEnd(run, token);
-
-        return run;
     }
 
-    private async Task<StepResult> PlayAsync(Uia uia, ShotStep step, long start, Stopwatch watch, CancellationToken token)
+    private static bool IsStepFailure(Exception ex) =>
+        ex is InvalidOperationException or ElementNotAvailableException or ArgumentException or TimeoutException or ElementNotEnabledException or IOException or System.Runtime.InteropServices.COMException;
+
+    /// <summary>
+    /// The step with its secret references replaced by the environment's values (only for playing; results and files
+    /// keep the reference, and errors are masked).
+    /// </summary>
+    private static ShotStep Resolve(ShotStep step, Secrets secrets) => Secrets.HasReference(step.Text) ? step with { Text = secrets.Resolve(step.Text!) } : step;
+
+    /// <summary>
+    /// Runs the setup: commands first (before the app starts), then the setup steps, unfilmed. When the steps need
+    /// the app and do not start it themselves, it is started (the list launches it) or attached to.
+    /// </summary>
+    private async Task<(List<SetupResult> Results, Process? Launched, Uia? Uia)> SetupAsync(ShotList list, Secrets secrets, InputWatch? input, Stopwatch watch, CancellationToken token)
+    {
+        var setup = list.Setup!;
+        var results = await SetupRunner.RunAsync(setup.Commands ?? [], secrets, list.Folder, () => watch.ElapsedMilliseconds, token);
+        Process? launched = null;
+        Uia? uia = null;
+
+        if (results.Any(a => a.Status != StepStatus.Done) || setup.Steps is not { Count: > 0 } steps)
+            return (results, launched, uia);
+
+        foreach (var step in steps)
+        {
+            var start = watch.ElapsedMilliseconds;
+            var what = Secrets.Hide(StepText.Describe(step))!;
+
+            if (input != null)
+                input.Step = "setup " + step.Id;
+
+            try
+            {
+                if (step.Action == ShotAction.Launch)
+                {
+                    if (uia == null)
+                        (launched, uia) = await LaunchAsync(list.App, token);
+                }
+                else
+                {
+                    if (uia == null)
+                    {
+                        if (list.Steps[0].Action == ShotAction.Launch)
+                            (launched, uia) = await LaunchAsync(list.App, token);
+                        else
+                            uia = Attach(list.App);
+                    }
+
+                    var played = await PlayAsync(uia, Resolve(step, secrets), start, watch, token, setup: true);
+
+                    if (played.Status != StepStatus.Done)
+                    {
+                        results.Add(new SetupResult(step.Id, SetupKind.Step, StepStatus.Failed, start, watch.ElapsedMilliseconds, what, Error: secrets.Mask(played.Error)));
+                        break;
+                    }
+                }
+
+                if (step.Expect != null)
+                    await CheckAsync(uia, step.Expect, token);
+
+                if (_options.StepDelayMs > 0 && step.Action != ShotAction.Pause)
+                    await Task.Delay(_options.StepDelayMs, token);
+
+                results.Add(new SetupResult(step.Id, SetupKind.Step, StepStatus.Done, start, watch.ElapsedMilliseconds, what));
+            }
+            catch (Exception ex) when (IsStepFailure(ex))
+            {
+                results.Add(new SetupResult(step.Id, SetupKind.Step, StepStatus.Failed, start, watch.ElapsedMilliseconds, what, Error: secrets.Mask(ex.Message)));
+                break;
+            }
+        }
+
+        return (results, launched, uia);
+    }
+
+    /// <summary>
+    /// Measures the app's main window and, when the list asks for a size and fitting is on, fits it. A window that
+    /// cannot be measured (gone, no access) leaves the run without a fit rather than failing it.
+    /// </summary>
+    private WindowFit? Fit(ShotList list, Uia uia)
+    {
+        try
+        {
+            return WindowFitter.Fit(MainWindowOf(uia), _options.FitWindow ? list.Window : null, _options.AvoidPrimaryScreen);
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            return list.Window == null || !_options.FitWindow ? null : new WindowFit(FitStatus.Failed, list.Window, null, "The app window could not be resized: " + ex.Message);
+        }
+    }
+
+    /// <param name="setup">A setup step: no crop (it is not part of the video or its baseline).</param>
+    private async Task<StepResult> PlayAsync(Uia uia, ShotStep step, long start, Stopwatch watch, CancellationToken token, bool setup = false)
     {
         switch (step.Action)
         {
@@ -239,7 +403,7 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
         string? crop = null;
 
         //The crop shows the element before the action changes it (a clicked menu item disappears).
-        if (_options.CropFolder != null)
+        if (_options.CropFolder != null && !setup)
         {
             var name = SafeFileName(step.Id) + ".png";
 

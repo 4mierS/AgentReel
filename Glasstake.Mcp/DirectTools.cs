@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using Glasstake.Direct;
+using Glasstake.Direct.Setup;
 using Glasstake.Direct.Visual;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
@@ -43,7 +44,7 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         return $"Process {id}, {elements.Count} elements:\n" + ShotAuthor.Describe(elements, Math.Clamp(maxLines, 20, 2000));
     }
 
-    [McpServerTool(Name = "save_shot_list"), Description("Saves a shot list: a walkthrough of a Windows app as steps on UI elements, so it can be played, filmed and re-shot when the app changes. JSON shape: {\"name\":\"export-pdf\",\"description\":\"…\",\"app\":{\"path\":\"C:\\\\…\\\\App.exe\",\"arguments\":\"\",\"windowTitle\":\"Invoices\"},\"steps\":[{\"id\":\"open\",\"action\":\"launch\"},{\"id\":\"export\",\"action\":\"click\",\"target\":{\"automationId\":\"ExportButton\",\"controlType\":\"Button\"},\"caption\":\"Click Export…\",\"expect\":{\"windowTitle\":\"Export\"}},{\"id\":\"format\",\"action\":\"select\",\"target\":{\"automationId\":\"FormatBox\"},\"text\":\"PDF\"},{\"id\":\"name\",\"action\":\"type\",\"target\":{\"name\":\"File name\",\"controlType\":\"Edit\"},\"text\":\"invoice\"},{\"id\":\"save\",\"action\":\"click\",\"target\":{\"name\":\"Save\",\"controlType\":\"Button\",\"window\":\"Export\"}}]}. Actions: launch, click, doubleClick, type, keys (\"Ctrl+S\"), select, waitFor, scroll, pause (ms), close. Step ids must be unique and stay the same when you reword a step: video edits are anchored to them. Without a launch step, app.windowTitle names the running window to attach to. Saving keeps the baseline of steps whose target did not change; then run_shot_list with baseline=true.")]
+    [McpServerTool(Name = "save_shot_list"), Description("Saves a shot list: a walkthrough of a Windows app as steps on UI elements, so it can be played, filmed and re-shot when the app changes. JSON shape: {\"name\":\"export-pdf\",\"description\":\"…\",\"app\":{\"path\":\"C:\\\\…\\\\App.exe\",\"arguments\":\"\",\"windowTitle\":\"Invoices\"},\"steps\":[{\"id\":\"open\",\"action\":\"launch\"},{\"id\":\"export\",\"action\":\"click\",\"target\":{\"automationId\":\"ExportButton\",\"controlType\":\"Button\"},\"caption\":\"Click Export…\",\"expect\":{\"windowTitle\":\"Export\"}},{\"id\":\"format\",\"action\":\"select\",\"target\":{\"automationId\":\"FormatBox\"},\"text\":\"PDF\"},{\"id\":\"name\",\"action\":\"type\",\"target\":{\"name\":\"File name\",\"controlType\":\"Edit\"},\"text\":\"invoice\"},{\"id\":\"save\",\"action\":\"click\",\"target\":{\"name\":\"Save\",\"controlType\":\"Button\",\"window\":\"Export\"}}]}. Actions: launch, click, doubleClick, type, keys (\"Ctrl+S\"), select, waitFor, scroll, pause (ms), close. Step ids must be unique and stay the same when you reword a step: video edits are anchored to them. Without a launch step, app.windowTitle names the running window to attach to. Optional \"setup\" brings the app into a known state before step 1 and is not filmed: {\"commands\":[{\"delete\":\"%APPDATA%\\\\Invoices\"},{\"run\":\"cmd.exe\",\"arguments\":\"/c seed.cmd\",\"timeoutMs\":60000}],\"steps\":[{\"id\":\"sign-in-user\",\"action\":\"type\",\"target\":{\"automationId\":\"UserBox\"},\"text\":\"${env:APP_TEST_USER}\"},{\"id\":\"sign-in-password\",\"action\":\"type\",\"target\":{\"automationId\":\"PasswordBox\"},\"text\":\"${env:APP_TEST_PASSWORD}\"}]} – commands run before the app starts (relative paths from the shot list folder), setup steps after it started. Secrets only as ${env:NAME} references, never the value; they are masked in results. Optional \"window\":{\"width\":1280,\"height\":800} is the client size the app window gets before step 1; a baseline run records it by itself. Saving keeps the baseline of steps whose target did not change; then run_shot_list with baseline=true.")]
     public string SaveShotList(
         [Description("The shot list as JSON (see the tool description).")] string shotList,
         [Description("Name (a plain folder name like \"export-pdf\"); overrides the name in the JSON.")] string? name = null)
@@ -116,6 +117,7 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         [Description("Store the found elements as the new baseline.")] bool baseline = false,
         [Description("Pause after each step in milliseconds.")] int stepDelayMs = 300,
         [Description("Leave the app open at the end (when the run launched it).")] bool keepAppOpen = false,
+        [Description("Resize the app window to the shot list's window size (recorded by the baseline) before step 1, so frames compare with the baseline. A baseline run records the size the window has.")] bool fitWindow = true,
         CancellationToken cancellationToken = default)
     {
         var list = Load(name);
@@ -123,7 +125,7 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         var cropFolder = baseline ? _store.ResetBaseline(list.Name) : runFolder;
 
         //A baseline also keeps one frame of the window per step (baseline/steps/), for check_drift's visual compare.
-        var player = new ShotPlayer(new ShotRunOptions { StepDelayMs = Math.Clamp(stepDelayMs, 0, 5000), CropFolder = cropFolder, CloseAppAtEnd = !keepAppOpen, ShotListFolder = baseline ? null : _store.FolderOf(list.Name), StepFramesFolder = baseline ? cropFolder : null });
+        var player = new ShotPlayer(new ShotRunOptions { StepDelayMs = Math.Clamp(stepDelayMs, 0, 5000), CropFolder = cropFolder, CloseAppAtEnd = !keepAppOpen, ShotListFolder = baseline ? null : _store.FolderOf(list.Name), StepFramesFolder = baseline ? cropFolder : null, FitWindow = fitWindow });
         var run = await player.RunAsync(list, token: cancellationToken);
 
         if (baseline)
@@ -150,6 +152,8 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         if (run.Warning != null)
             text.Append("\n⚠ ").Append(run.Warning);
 
+        AppendSetupAndWindow(text, run, baseline);
+
         foreach (var step in run.Steps)
             text.Append('\n').Append(Line(step));
 
@@ -164,6 +168,7 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         [Description("Also compare how every step looks (a window frame per step) with the baseline's frames. Needs a baseline taken with step frames (run_shot_list with baseline=true).")] bool visual = true,
         [Description("Visual threshold in percent: a step looks changed when this share of the pixels in some 16×16 px area differs (beyond anti-aliasing noise). Lower = stricter.")] double visualThreshold = 3,
         [Description("Parts of the window to ignore, as JSON: [{\"x\":1200,\"y\":8,\"width\":90,\"height\":20,\"name\":\"clock\"}] in window pixels from the top-left corner; add \"step\":\"<step id>\" to mask only that step's frame.")] string? masks = null,
+        [Description("Resize the app window to the baseline's window size before step 1 (needed when this screen differs from the baseline's, or frames show as size changes).")] bool fitWindow = true,
         CancellationToken cancellationToken = default)
     {
         var list = Load(name);
@@ -176,7 +181,7 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         var compareLooks = options != null && StepFrames.Exist(baselineFolder);
 
         var (relative, runFolder) = _store.NewRunFolder(list.Name);
-        var player = new ShotPlayer(new ShotRunOptions { StepDelayMs = Math.Clamp(stepDelayMs, 0, 5000), CropFolder = runFolder, CloseAppAtEnd = !keepAppOpen, ContinueOnError = true, ShotListFolder = _store.FolderOf(list.Name), StepFramesFolder = compareLooks ? runFolder : null });
+        var player = new ShotPlayer(new ShotRunOptions { StepDelayMs = Math.Clamp(stepDelayMs, 0, 5000), CropFolder = runFolder, CloseAppAtEnd = !keepAppOpen, ContinueOnError = true, ShotListFolder = _store.FolderOf(list.Name), StepFramesFolder = compareLooks ? runFolder : null, FitWindow = fitWindow });
         var run = await player.RunAsync(list, token: cancellationToken);
 
         var looks = compareLooks ? VisualDrift.Check(baselineFolder, runFolder, options, list.Steps.Select(s => s.Id)) : null;
@@ -191,6 +196,8 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         text.Append(report.CanReshootAsIs ? "The video can be re-shot as is." : "Review the changed and missing steps before re-shooting (update their targets or captions, then save_shot_list).");
         if (report.Warning != null)
             text.Append("\n⚠ ").Append(report.Warning);
+
+        AppendSetupAndWindow(text, run, false);
 
         if (looks != null)
             text.Append('\n').Append(looks.Summary);
@@ -216,6 +223,25 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
     }
 
     private const int MaxDiffPictures = 3;
+
+    /// <summary>
+    /// One line for the setup and one for the window size, when there is something to say. Setup texts are masked.
+    /// </summary>
+    internal static void AppendSetupAndWindow(StringBuilder text, ShotRun run, bool baseline)
+    {
+        if (run.Setup is { Count: > 0 } setup && run.SetupFailure == null)
+            text.Append(CultureInfo.InvariantCulture, $"\nSetup: {setup.Count} {(setup.Count == 1 ? "command or step" : "commands and steps")} done before step 1 (not filmed).");
+
+        switch (run.Window)
+        {
+            case { Status: FitStatus.Fitted, Actual: { } actual }:
+                text.Append(CultureInfo.InvariantCulture, $"\nWindow: fitted to {actual}.");
+                break;
+            case { Status: FitStatus.Measured, Actual: { } actual } when baseline:
+                text.Append(CultureInfo.InvariantCulture, $"\nWindow: {actual}, saved with the baseline; later runs resize the window to it.");
+                break;
+        }
+    }
 
     internal static VisualOptions VisualOptionsOf(double threshold, string? masks)
     {
