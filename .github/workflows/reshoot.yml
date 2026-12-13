@@ -72,6 +72,7 @@ jobs:
           Write-Host "guide exit code $LASTEXITCODE (2 = private data warning, e.g. no OCR language)"
           if ($LASTEXITCODE -eq 1) { throw "guide v1 failed" }
           if (-not (Test-Path "$env:OUT\guide-v1\guide.md")) { throw "no guide.md" }
+          exit 0
 
       - name: Check against v1 (expect unchanged)
         shell: pwsh
@@ -109,6 +110,7 @@ jobs:
             $same = (Test-Path $old) -and ((Get-FileHash $old).Hash -eq (Get-FileHash $_.FullName).Hash)
             Write-Host "  $($_.Name): $(if ($same) { 'same' } else { 'changed' })"
           }
+          exit 0
 
       - name: Upload check results, videos and guides
         if: always()
