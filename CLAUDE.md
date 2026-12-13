@@ -107,7 +107,7 @@ dotnet test Glasstake.Mcp.Tests -c Release --no-build   # likewise Capture/Expor
   drift against `--v2` → reshoot with anchored edits → uploads report and MP4s. First run 39839847094 (2026-10-22)
   green: drift 3 unchanged/1 moved/1 changed/1 missing, 3 of 4 edits carried over, real pixels in the crops.
 
-## Status (2026-10-26)
+## Status (2026-12-13)
 
 Done (all merged and pushed):
 - MCP server, capture, own project model and storage, own export (no FFmpeg), Studio review window, session window,
@@ -135,6 +135,18 @@ Done (all merged and pushed):
   CPU), exes `Glasstake.Mcp.exe`/`Glasstake.Studio.exe`/`glasstake.exe`, MCP server name `glasstake`, env
   `GLASSTAKE_*` (old `AGENTREEL_*` still read), data folders `%LOCALAPPDATA%`/`%APPDATA%\Glasstake` (old folders
   moved on first use), exports to `Videos\Glasstake`. README and NOTICE untouched (rewritten with the fresh repo).
+
+- Release pipeline and docs, built by parallel cloud sessions on 2026-12-13 (PRs #1–#7, details in
+  `docs/progress/*.md`): B1 video registry `glasstake.json` + `glasstake check` (unchanged/changed/broken,
+  check.json/check.md, `--reshoot` only the changed ones, privacy scan, pending approval; `docs/registry.md`);
+  B2 visual drift per step (`Glasstake.Direct/Visual/`, 16×16 areas, masks, diff pictures); D1 text guide export
+  (`Glasstake.Editing/Guides/`, MCP `export_guide`, byte-stable Markdown + PNGs, privacy redaction); B3 CLI wiring
+  (`glasstake guide`, visual check in `check`, guide on reshoot) and `reshoot.yml` as a full demo, green on
+  windows-latest (run 49124204573: v1 vs v1 unchanged, v2 changed/broken as expected); B5 reproducible app state
+  (shot list `setup` commands/steps, secrets only `${env:NAME}` and masked, `window` size fitted before step 1);
+  C1 publishing (`Glasstake.Publish`, `glasstake publish`, MCP `publish` dry run by default: one branch and PR per
+  video in the docs repo, the PR is the approval; `docs/publish.md`). Never run: a real GitHub PR into a docs repo,
+  the new MCP tools over stdio, any of it on a real customer app.
 
 Known limits: real keyboard input during a run lands in the app (re-shoot in a VM/CI); a step whose element is in a
 dialog shows "not on screen" in the draft unless its target names the window; Studio's mouse gestures and the F8
