@@ -113,7 +113,7 @@ stays clean):
   - `reasons` has every step's own finding; visual ones carry their changed `areas` (window pixels).
   - `changes` are the reasons that matter, worst first, with equal findings on several steps as one entry (Q1): the
     same source, effect, kind and changed areas (visual) or note (all others). One new toolbar that every main-window
-    step shows is one change, "steps `open`, `customer`, `save` and `saved`: looks-different: …", not four.
+    step shows is one change, "`open`, `customer`, `save` and `saved` looks-different: …", not four.
   - `appVersion` is the version of the checked build: `--app-version`, else `GLASSTAKE_APP_VERSION`, else the product
     (or file) version of the app's exe without "+build"; null when unknown (a list that attaches to a running window).
     `publishedVersion` is the registry's `appVersion`.

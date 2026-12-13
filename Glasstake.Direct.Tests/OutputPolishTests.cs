@@ -52,8 +52,8 @@ public sealed class OutputPolishTests : IDisposable
         Assert.Equal(["export"], groups[1].Steps);
         Assert.Equal(["open", "customer", "save", "saved"], groups[2].Steps);
         Assert.Equal(Toolbar, groups[2].Areas);
-        Assert.Equal("steps `open`, `customer`, `save` and `saved`: looks-different: Looks different in 4 areas (…; score 100 %, threshold 3 %).", groups[2].Describe());
-        Assert.Equal("step customer: changed: name \"Customer\" → \"Client\".", groups[0].Describe(false));
+        Assert.Equal("`open`, `customer`, `save` and `saved` looks-different: Looks different in 4 areas (…; score 100 %, threshold 3 %).", groups[2].Describe());
+        Assert.Equal("customer changed: name \"Customer\" → \"Client\".", groups[0].Describe(false));
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class OutputPolishTests : IDisposable
         ]);
 
         var markdown = result.ToMarkdown();
-        Assert.Contains("steps `open`, `customer`, `save` and `saved`: looks-different: Looks different in 4 areas", markdown);
+        Assert.Contains("`open`, `customer`, `save` and `saved` looks-different: Looks different in 4 areas", markdown);
         Assert.Equal(1, Count(markdown, "looks-different"));
         Assert.DoesNotContain("and 1 more", markdown);
         Assert.Contains("| Video | App version | Result | Why |", markdown);

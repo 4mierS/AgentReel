@@ -73,7 +73,8 @@ public sealed record ReasonGroup(string Source, VideoStatus Effect, string Kind,
     }
 
     /// <summary>
-    /// One line for people: "steps `open`, `save` and `saved`: looks-different: Looks different in …".
+    /// One line for people, as a single step's reason always read: "`open`, `save` and `saved` looks-different: Looks
+    /// different in …" ("`export` moved: …" for one step, "error: …" for none).
     /// </summary>
     /// <param name="code">Wrap step ids in backticks (Markdown).</param>
     public string Describe(bool code = true)
@@ -83,8 +84,8 @@ public sealed record ReasonGroup(string Source, VideoStatus Effect, string Kind,
         var steps = Steps.Count switch
         {
             0 => "",
-            1 => $"step {Id(Steps[0])}: ",
-            _ => $"steps {string.Join(", ", Steps.Take(Steps.Count - 1).Select(Id))} and {Id(Steps[^1])}: "
+            1 => $"{Id(Steps[0])} ",
+            _ => $"{string.Join(", ", Steps.Take(Steps.Count - 1).Select(Id))} and {Id(Steps[^1])} "
         };
 
         return $"{steps}{Kind}: {Note}";
