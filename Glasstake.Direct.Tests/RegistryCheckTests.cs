@@ -2,6 +2,8 @@ using System.IO;
 using System.Text.Json;
 using Glasstake.Cli;
 using Glasstake.Direct.Registry;
+using Glasstake.Editing.Privacy;
+using Box = Glasstake.Direct.Box;
 using Xunit;
 
 namespace Glasstake.Direct.Tests;
@@ -213,7 +215,14 @@ public class RegistryCheckTests : IDisposable
         new VideoResult("moved", null, VideoStatus.Changed,
             [.. Enumerable.Range(1, 7).Select(s => new CheckReason("structure", VideoStatus.Changed, "moved", $"moved by +{s},0 px.", $"step{s}"))],
             new Dictionary<string, string> { ["structure"] = "moved/drift.html" }, [], BlockRelease: true,
-            Reshoot: new PendingVersion(PendingVersion.Pending, "take 1", "take 1 edit 1", @"C:\Recordings\take 1 edit 1", "moved/moved.mp4", true, "All placed.")),
+            Reshoot: new PendingVersion(PendingVersion.Pending, "take 1", "take 1 edit 1", @"C:\Recordings\take 1 edit 1", "moved/moved.mp4", true, "All placed.",
+                new PrivacyCheck(true, 2, 1, ["p1 email (medium, a***@example.com, 1200–3400 ms)", "p2 IP address (low, 10.*.*.*, 0–500 ms)"]))),
+        new VideoResult("icon", null, VideoStatus.Changed, [new CheckReason("visual", VideoStatus.Changed, "pixels", "New icon.", "export")],
+            new Dictionary<string, string>(), [],
+            Reshoot: new PendingVersion(PendingVersion.Pending, "take 2", "take 2 edit 1", null, "icon/icon.mp4", true, "All placed.", new PrivacyCheck(true, 0, 0, []))),
+        new VideoResult("ocr", null, VideoStatus.Changed, [new CheckReason("visual", VideoStatus.Changed, "pixels", "New icon.", "export")],
+            new Dictionary<string, string>(), [],
+            Reshoot: new PendingVersion(PendingVersion.Pending, "take 3", "take 3 edit 1", null, "ocr/ocr.mp4", true, "All placed.", new PrivacyCheck(false, 0, 0, [], "No OCR language installed."))),
         new VideoResult("gone", "Gone", VideoStatus.Broken,
             [new CheckReason("structure", VideoStatus.Broken, "missing", "Not found:\nno Refresh button.", "refresh")],
             new Dictionary<string, string>(), ["Someone typed | during the run."])
@@ -224,17 +233,20 @@ public class RegistryCheckTests : IDisposable
     {
         var md = Sample().ToMarkdown();
 
-        Assert.StartsWith("### Glasstake check\n\n3 videos: 1 unchanged, 1 changed, 1 broken.", md);
+        Assert.StartsWith("### Glasstake check\n\n5 videos: 1 unchanged, 3 changed, 1 broken.", md);
         Assert.Contains("**A video that blocks the release needs a person.**", md);
         Assert.Contains("| Same \\| as before (`same`) | ✅ unchanged | – |", md);
         Assert.Contains("| `moved` | 🔄 changed (blocks release) | `step1` moved: moved by +1,0 px.<br>", md);
         Assert.Contains("<br>… and 2 more |", md);
         Assert.DoesNotContain("step6", md);
         Assert.Contains("| Gone (`gone`) | ❌ broken | `refresh` missing: Not found: no Refresh button. |", md);
-        Assert.Contains("**To re-shoot:** `moved`", md);
+        Assert.Contains("**To re-shoot:** `moved`, `icon`, `ocr`", md);
         Assert.Contains("**Needs a fixed shot list:** `gone`", md);
         Assert.Contains("#### Re-shot, pending approval", md);
-        Assert.Contains("| `moved` | `take 1 edit 1` | All steps played, all edits placed. |", md);
+        Assert.Contains("| `moved` | `take 1 edit 1` | All steps played, all edits placed. | ⚠ 1 private finding(s): p1 email (medium, a***@example.com, 1200–3400 ms); p2 IP address (low, 10.*.*.*, 0–500 ms). Redact before approving. |", md);
+        Assert.Contains("| `icon` | `take 2 edit 1` | All steps played, all edits placed. | ✅ No private data found. |", md);
+        Assert.Contains("| `ocr` | `take 3 edit 1` | All steps played, all edits placed. | ⚠ Not scanned for private data (No OCR language installed.): check the video before approving. |", md);
+        Assert.Contains("**Private data may be visible in `moved`, `ocr`:**", md);
         Assert.Contains("> ⚠ `gone`: Someone typed \\| during the run.", md);
     }
 
@@ -251,8 +263,10 @@ public class RegistryCheckTests : IDisposable
         Assert.Equal("moved", root.GetProperty("toReshoot")[0].GetString());
         Assert.True(root.GetProperty("needsPerson").GetBoolean());
         Assert.Equal(2, root.GetProperty("exitCode").GetInt32());
-        Assert.Equal("pending-approval", root.GetProperty("videos")[1].GetProperty("reshoot").GetProperty("state").GetString());
-        Assert.Equal("broken", root.GetProperty("videos")[2].GetProperty("reasons")[0].GetProperty("effect").GetString());
+        var reshoot = root.GetProperty("videos")[1].GetProperty("reshoot");
+        Assert.Equal("pending-approval", reshoot.GetProperty("state").GetString());
+        Assert.Equal((2, 1, false), (reshoot.GetProperty("privacy").GetProperty("findings").GetInt32(), reshoot.GetProperty("privacy").GetProperty("open").GetInt32(), reshoot.GetProperty("privacy").GetProperty("clean").GetBoolean()));
+        Assert.Equal("broken", root.GetProperty("videos")[4].GetProperty("reasons")[0].GetProperty("effect").GetString());
         Assert.Equal(result.ToMarkdown(), File.ReadAllText(Path.Combine(_folder, CheckResult.MarkdownFile)));
 
         var back = JsonSerializer.Deserialize<CheckResult>(File.ReadAllText(Path.Combine(_folder, CheckResult.JsonFile)), CheckResult.Json)!;
@@ -279,6 +293,29 @@ public class RegistryCheckTests : IDisposable
         File.WriteAllText(registry.File, """{ "videos": [ { "id": "x" } ] }""");
         var error = await Assert.ThrowsAsync<RegistryException>(() => Program.RunAsync(["check", registry.File]));
         Assert.Contains("shotList: required", error.Message);
+    }
+
+    [Fact]
+    public void Privacy_findings_are_listed_masked_and_only_medium_and_high_count_as_open()
+    {
+        PrivacyFinding Finding(string id, PrivacyKind kind, PrivacySeverity severity, string masked) =>
+            new(id, kind, severity, masked, 100, 900, new Editing.Privacy.Box(1, 2, 3, 4), []);
+
+        var privacy = Program.Privacy([
+            Finding("p1", PrivacyKind.Phone, PrivacySeverity.Low, "+49 *** 12"),
+            Finding("p2", PrivacyKind.ApiKey, PrivacySeverity.High, "sk-***9f"),
+            Finding("p3", PrivacyKind.Email, PrivacySeverity.Medium, "a***@example.com")
+        ]);
+
+        Assert.Equal((true, 3, 2, false), (privacy.Scanned, privacy.Findings, privacy.Open, privacy.Clean));
+        Assert.Equal("p2 API key (high, sk-***9f, 100–900 ms)", privacy.Items[0]);
+        Assert.StartsWith("2 private finding(s): p2 API key", privacy.Describe());
+
+        var low = Program.Privacy([Finding("p1", PrivacyKind.Phone, PrivacySeverity.Low, "+49 *** 12")]);
+        Assert.True(low.Clean);
+        Assert.Equal("No private data found (1 low finding(s) only).", low.Describe());
+        Assert.True(Program.Privacy([]).Clean);
+        Assert.False(new PrivacyCheck(false, 0, 0, [], "OCR failed.").Clean);
     }
 
     [Fact]

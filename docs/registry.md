@@ -108,7 +108,11 @@ stays clean):
 
 With `--reshoot`, every `changed` video is re-shot with its anchored edits (the `glasstake reshoot` path), the new
 version is exported to `<out>/<id>/<id>.mp4` and listed as `reshoot: { state: "pending-approval", take, version,
-folder, export, clean, summary }`. Nothing is published. Broken videos are not re-shot (their shot list needs a fix
+folder, export, clean, summary, privacy }`. Nothing is published. Every re-shot version is scanned by Privacy Shield
+(local OCR and secret detectors, as `scan_privacy`); the findings are saved as `Privacy.json` next to the version (so
+Studio and export warn too) and listed as `privacy: { scanned, findings, open, clean, items, error }` with masked
+values only. `open` counts medium and high findings. A version with open findings, or one that could not be scanned,
+stays pending and `check.md` says to redact it or confirm before approving. Broken videos are not re-shot (their shot list needs a fix
 first). A failed re-shoot is noted as `state: "failed"` and the others go on. The exit code stays 2: a person approves.
 
 ## Adding a check (visual drift, B2)

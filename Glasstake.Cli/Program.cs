@@ -7,6 +7,7 @@ using Glasstake.Core;
 using Glasstake.Direct;
 using Glasstake.Direct.Registry;
 using Glasstake.Editing;
+using Glasstake.Editing.Privacy;
 using Glasstake.Editing.Shots;
 
 namespace Glasstake.Cli;
@@ -227,6 +228,9 @@ public static class Program
                 Console.WriteLine(shot.State == PendingVersion.Pending
                     ? $"    Re-shot: version '{shot.Version}' is pending approval{(shot.Export == null ? "" : $" ({Path.Combine(output, shot.Export)})")}."
                     : $"    Re-shoot failed: {shot.Summary}");
+
+            if (video.Reshoot?.Privacy is { } privacy)
+                Console.WriteLine("    Privacy: " + privacy.Describe());
         }
 
         Console.WriteLine($"Result: {Path.Combine(output, CheckResult.MarkdownFile)}");
@@ -271,8 +275,9 @@ public static class Program
                 await RecordingExport.ExportAsync(shot.Version, RecordingExport.Parse(".mp4"), export);
 
                 var clean = shot.Film.Take.Steps.All(a => a.Played) && shot.Edits.Dropped.Count == 0;
+                var privacy = await ScanPrivacyAsync(shot.Version);
                 pending = new PendingVersion(PendingVersion.Pending, shot.Film.Recording.Id, shot.Version.Id, shot.Version.Folder,
-                    Path.GetRelativePath(output, export).Replace('\\', '/'), clean, shot.Summary);
+                    Path.GetRelativePath(output, export).Replace('\\', '/'), clean, shot.Summary, privacy);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -284,6 +289,32 @@ public static class Program
 
         return result with { Videos = videos };
     }
+
+    /// <summary>
+    /// Privacy Shield on a re-shot version, as scan_privacy does: local OCR, findings saved as Privacy.json next to the
+    /// version (so Studio and export warn too). A scan that cannot run is reported, not fatal.
+    /// </summary>
+    private static async Task<PrivacyCheck> ScanPrivacyAsync(Recording version)
+    {
+        try
+        {
+            var scan = await Task.Run(() => PrivacyScanner.ScanAsync(version.Frames));
+            PrivacyFiles.Write(version.Folder, new PrivacyRecord(DateTime.Now, scan.Language, scan.Frames, scan.FramesOcr, scan.Findings));
+            return Privacy(scan.Findings);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new PrivacyCheck(false, 0, 0, [], ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// The findings for check.json: masked values only, open = medium and high (what export warns about).
+    /// </summary>
+    internal static PrivacyCheck Privacy(IReadOnlyList<PrivacyFinding> findings) => new(true, findings.Count,
+        findings.Count(c => c.Severity >= PrivacySeverity.Medium),
+        findings.OrderByDescending(o => o.Severity).Select(s => string.Create(CultureInfo.InvariantCulture,
+            $"{s.Id} {RedactionPlan.Name(s.Kind)} ({s.Severity.ToString().ToLowerInvariant()}, {s.Masked}, {s.StartMs}–{s.EndMs} ms)")).ToList());
 
     private static string CheckFolder(VideoRegistry registry, Options options)
     {

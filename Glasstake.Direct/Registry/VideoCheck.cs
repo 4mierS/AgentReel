@@ -68,10 +68,33 @@ public interface IVideoCheck
 /// <param name="Export">The exported video, if any.</param>
 /// <param name="Clean">All steps played and no edit was dropped.</param>
 /// <param name="Summary">The re-shoot summary (which edits moved or were dropped), or the error.</param>
-public sealed record PendingVersion(string State, string? Take, string? Version, string? Folder, string? Export, bool Clean, string Summary)
+/// <param name="Privacy">The Privacy Shield scan of the version (null when the re-shoot failed).</param>
+public sealed record PendingVersion(string State, string? Take, string? Version, string? Folder, string? Export, bool Clean, string Summary, PrivacyCheck? Privacy = null)
 {
     public const string Pending = "pending-approval";
     public const string Failed = "failed";
+}
+
+/// <summary>
+/// The Privacy Shield scan of a re-shot version (local OCR and secret detectors). Values are masked; nothing in here
+/// shows a found secret. A version with open findings stays pending and must be redacted or explicitly accepted.
+/// </summary>
+/// <param name="Scanned">False when the scan could not run (<paramref name="Error"/> says why): the version counts as unchecked.</param>
+/// <param name="Findings">Every finding, low ones included.</param>
+/// <param name="Open">Medium and high findings: what export warns about.</param>
+/// <param name="Items">One line per finding: id, kind, severity, masked value, time range.</param>
+public sealed record PrivacyCheck(bool Scanned, int Findings, int Open, IReadOnlyList<string> Items, string? Error = null)
+{
+    public bool Clean => Scanned && Open == 0;
+
+    /// <summary>
+    /// One line for people: clean, the findings, or why it was not scanned.
+    /// </summary>
+    public string Describe() => !Scanned
+        ? $"Not scanned for private data ({Error ?? "unknown error"}): check the video before approving."
+        : Open == 0
+            ? Findings == 0 ? "No private data found." : $"No private data found ({Findings} low finding(s) only)."
+            : $"{Open} private finding(s): {string.Join("; ", Items.Take(3))}{(Items.Count > 3 ? "; …" : "")}. Redact before approving.";
 }
 
 /// <param name="Reports">Report file per check source, relative to the check's output folder.</param>
@@ -175,15 +198,22 @@ public sealed record CheckResult(string Registry, DateTime Created, IReadOnlyLis
 
         if (pending.Count > 0)
         {
-            md.Append("\n#### Re-shot, pending approval\n\nNothing was published. Review each version, then approve it.\n\n| Video | Version | Note |\n|---|---|---|\n");
+            md.Append("\n#### Re-shot, pending approval\n\nNothing was published. Review each version, then approve it.\n\n| Video | Version | Note | Privacy |\n|---|---|---|---|\n");
 
             foreach (var video in pending)
             {
                 var shot = video.Reshoot!;
                 var version = shot.State == PendingVersion.Pending ? $"`{Cell(shot.Version ?? "?")}`" : "re-shoot failed";
                 var note = shot.State == PendingVersion.Pending && shot.Clean ? "All steps played, all edits placed." : FirstLine(shot.Summary);
-                md.Append("| `").Append(Cell(video.Id)).Append("` | ").Append(version).Append(" | ").Append(Cell(note)).Append(" |\n");
+                var privacy = shot.Privacy == null ? "–" : (shot.Privacy.Clean ? "✅ " : "⚠ ") + shot.Privacy.Describe();
+                md.Append("| `").Append(Cell(video.Id)).Append("` | ").Append(version).Append(" | ").Append(Cell(note)).Append(" | ").Append(Cell(privacy)).Append(" |\n");
             }
+
+            var exposed = pending.Where(w => w.Reshoot!.Privacy is { Clean: false }).Select(s => $"`{Cell(s.Id)}`").ToList();
+
+            if (exposed.Count > 0)
+                md.Append("\n**Private data may be visible in ").Append(string.Join(", ", exposed))
+                    .Append(":** redact it (Studio's R tool or the `redact` tool) or confirm it may stay before approving.\n");
         }
 
         foreach (var warning in Videos.SelectMany(s => s.Warnings.Select(w => (s.Id, w))))
