@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Automation;
+using Glasstake.Direct.Visual;
 
 namespace Glasstake.Direct;
 
@@ -58,6 +59,13 @@ public sealed record ShotRunOptions
     /// Keeps going after a failed step (drift checks want every step's status); otherwise the rest is skipped.
     /// </summary>
     public bool ContinueOnError { get; init; }
+
+    /// <summary>
+    /// Saves one frame of the app's frontmost window per step, right after the step's action once the UI settled, into
+    /// <c>&lt;this folder&gt;/steps/</c> (<see cref="StepFrames"/>; cleared at the start). <see cref="VisualDrift"/> compares
+    /// these frames with the baseline's.
+    /// </summary>
+    public string? StepFramesFolder { get; init; }
 }
 
 public enum StepStatus
@@ -109,6 +117,8 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
         Process? launched = null;
         Uia? uia = null;
         using var input = _options.WatchInput ? InputWatch.Start() : null;
+        var frames = _options.StepFramesFolder == null ? null : new StepFrames(_options.StepFramesFolder);
+        frames?.Reset();
 
         //Attach right away when the list does not start the app itself.
         if (list.Steps[0].Action != ShotAction.Launch)
@@ -163,6 +173,9 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
 
                     if (_options.StepDelayMs > 0 && result.Status == StepStatus.Done)
                         await Task.Delay(step.Action == ShotAction.Pause ? 0 : _options.StepDelayMs, token);
+
+                    if (frames != null && uia != null && result.Status == StepStatus.Done)
+                        SaveFrame(frames, uia, step, watch.ElapsedMilliseconds);
 
                     result = result with { EndMs = watch.ElapsedMilliseconds };
                 }
@@ -259,6 +272,23 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
         }
 
         return new StepResult(step.Id, step.Action, StepStatus.Done, start, watch.ElapsedMilliseconds, drift, match.Kind, Math.Round(match.Score, 1), match.Element, crop);
+    }
+
+    /// <summary>
+    /// A step frame is a by-product: a window that cannot be rendered (closed meanwhile, the app gone) leaves the step
+    /// without one, and visual drift reports it as such.
+    /// </summary>
+    private static void SaveFrame(StepFrames frames, Uia uia, ShotStep step, long elapsedMs)
+    {
+        try
+        {
+            if (WindowFrames.Capture(uia.ProcessId) is { } frame)
+                frames.Add(step.Id, frame, elapsedMs);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Runtime.InteropServices.ExternalException)
+        {
+            //No frame for this step.
+        }
     }
 
     private async Task CheckAsync(Uia uia, Expectation expect, CancellationToken token)
