@@ -1,0 +1,8 @@
+{
+  "edits": [
+    { "id": "customer-caption", "kind": "caption", "at": { "stepId": "customer" }, "text": "Enter the customer" },
+    { "id": "export-caption", "kind": "caption", "at": { "stepId": "export" }, "text": "Click Export…" },
+    { "id": "export-highlight", "kind": "highlight", "at": { "stepId": "export" }, "followElement": true },
+    { "id": "saved-caption", "kind": "caption", "at": { "stepId": "saved" }, "text": "The invoice is saved" }
+  ]
+}

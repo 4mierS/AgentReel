@@ -388,7 +388,13 @@ public static class PrivacyScanner
         using (var stream = File.OpenRead(path))
             source = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
 
-        return source.Format == PixelFormats.Bgra32 ? source : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        if (source.Format != PixelFormats.Bgra32)
+            source = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+
+        //DetectAsync reads it again after awaiting OCR, on another thread: only a frozen bitmap may cross threads. (RGB
+        //PNGs such as guide screenshots need the conversion; unfrozen, it threw "a different thread owns it".)
+        source.Freeze();
+        return source;
     }
 
     private static (SoftwareBitmap Bitmap, double Scale) Prepare(BitmapSource source, double wanted)

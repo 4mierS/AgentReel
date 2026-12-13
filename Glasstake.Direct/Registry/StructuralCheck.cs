@@ -16,12 +16,18 @@ public sealed class StructuralCheck : IVideoCheck
     /// </summary>
     public delegate Task<DriftReport> DriftRunner(ShotList list, string shotListFolder, string output, CancellationToken token);
 
+    /// <summary>
+    /// The run itself (step results), next to the drift report.
+    /// </summary>
+    public const string RunFile = "run.json";
+
     private readonly DriftRunner _runner;
 
-    /// <param name="runner">How to play the list; default <see cref="RunDriftAsync"/> (real app, real desktop).</param>
+    /// <param name="runner">How to play the list; default <see cref="RunDriftAsync"/> (real app, real desktop), which
+    /// also saves a frame per step into the output folder's <c>steps/</c> for the <see cref="VisualCheck"/>.</param>
     public StructuralCheck(DriftRunner? runner = null, int stepDelayMs = 300)
     {
-        _runner = runner ?? ((list, folder, output, token) => RunDriftAsync(list, folder, output, stepDelayMs, token));
+        _runner = runner ?? ((list, folder, output, token) => RunDriftAsync(list, folder, output, stepDelayMs, token, stepFrames: true));
     }
 
     public string Source => Name;
@@ -73,18 +79,28 @@ public sealed class StructuralCheck : IVideoCheck
     /// Plays <paramref name="list"/> against the running build and writes drift.json/html/png and run.json into
     /// <paramref name="output"/>, exactly as <c>glasstake drift</c> does. Needs a desktop.
     /// </summary>
-    public static async Task<DriftReport> RunDriftAsync(ShotList list, string shotListFolder, string output, int stepDelayMs = 300, CancellationToken token = default)
+    /// <param name="stepFrames">Also save a frame of the app's window per step into <c>&lt;output&gt;/steps/</c> (for
+    /// visual drift).</param>
+    /// <param name="visual">Compare those frames with the ones in this folder's <c>steps/</c> (usually the shot list's
+    /// <c>baseline/</c>) and put the look of every step into the report (saves the frames too).</param>
+    public static async Task<DriftReport> RunDriftAsync(ShotList list, string shotListFolder, string output, int stepDelayMs = 300, CancellationToken token = default,
+        bool stepFrames = false, (string BaselineFolder, Visual.VisualOptions Options)? visual = null)
     {
         Directory.CreateDirectory(output);
 
         //Crop paths in the report are relative to the shot list folder.
         var relative = Path.GetRelativePath(shotListFolder, output).Replace('\\', '/');
-        var options = new ShotRunOptions { StepDelayMs = stepDelayMs, CropFolder = output, ContinueOnError = true, ShotListFolder = shotListFolder };
+        var options = new ShotRunOptions
+        {
+            StepDelayMs = stepDelayMs, CropFolder = output, ContinueOnError = true, ShotListFolder = shotListFolder,
+            StepFramesFolder = stepFrames || visual != null ? output : null
+        };
         var run = await new ShotPlayer(options).RunAsync(list, token: token);
 
-        var report = DriftReport.Build(list, run, relative);
+        var looks = visual is var (baseline, compare) ? Visual.VisualDrift.Check(baseline, output, compare, list.Steps.Select(s => s.Id)) : null;
+        var report = DriftReport.Build(list, run, relative, looks);
         report.Save(output, shotListFolder);
-        File.WriteAllText(Path.Combine(output, "run.json"), JsonSerializer.Serialize(run, ShotList.Json));
+        File.WriteAllText(Path.Combine(output, RunFile), JsonSerializer.Serialize(run, ShotList.Json));
 
         return report;
     }
