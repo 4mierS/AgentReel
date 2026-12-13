@@ -148,6 +148,17 @@ Done (all merged and pushed):
   video in the docs repo, the PR is the approval; `docs/publish.md`). Never run: a real GitHub PR into a docs repo,
   the new MCP tools over stdio, any of it on a real customer app.
 
+- Wave 3 (2026-12-13, PRs #10–#13, #12): B4 approval state (`glasstake.state.json`, not committed;
+  `glasstake approve|reject|status`, publish takes approved versions only, opt-in `auto-below-threshold`), composite
+  GitHub Action `action/action.yml` (fails the job only for `blockRelease`), secrets only in `setup` and password
+  fields, `--preset`, `glasstake connect`; A1 look (`style.json`: background, padding, corners, shadow; applied at
+  export) and export presets (youtube, help-center, email, gif-docs), MCP `get_style`/`set_style`, Studio LOOK panel
+  (never seen on screen); I1 per-user Inno Setup installer (self-contained, `%LOCALAPPDATA%\Programs\Glasstake`),
+  "Connect to Claude" (`ClaudeConnect`: Claude Code + Desktop incl. Store, backup, idempotent), `release.yml` with a
+  silent install smoke test; C2 `docs-demo.yml`: the first real docs PR opened by the pipeline (#14 into branch
+  `docs-demo`, left open as a sample), second run a no-op (commits carry a `Glasstake-Build` trailer; same build = no
+  new commit). Repo setting "Allow GitHub Actions to create and approve pull requests" is on.
+
 Known limits: real keyboard input during a run lands in the app (re-shoot in a VM/CI); a step whose element is in a
 dialog shows "not on screen" in the draft unless its target names the window; Studio's mouse gestures and the F8
 hotkey were never tested by Amir.
