@@ -178,6 +178,17 @@ Done (all merged and pushed):
   `inspect_app` (`Glasstake.Direct/Inspect/`, suggested locators, P3); V1 element masks for visual drift (a mask names
   a locator, its bounds are saved per step frame in steps.json, P6). Checked by Windows CI only; not yet against the
   real apps (that is D3).
+- Wave 6 (2026-12-14, PRs #29–#33): X1 capture-excluded windows (`Glasstake.Direct/Capture/`: display affinity and
+  black frames fail film/baseline with a clear message, warn in drift/inspect; P15); U2 menus in the player (cursor
+  restore in the same SendInput batch so InputWatch no longer makes menu clicks miss, Qt `QWindowPopup` menus in
+  `TopWindows`, Expand before Invoke, not-found errors list top-level windows and cursor; P11/P14); E1 non-elevated
+  launch (`Glasstake.Direct/Launch/AppLauncher`: shell token, explorer parent or basic-user token at Medium; opt-out
+  `app.elevated`, `--elevated`, `GLASSTAKE_ELEVATED=1`; P13); I3 inspect (command ids like `Item 44022` suggested,
+  `--masks` suggestions, `--report`; P12/P16). D4 dogfood run 3 (run 49354571613): no "[Administrator]" titles
+  (ShellToken), KeePassXC's WDA_EXCLUDEFROMCAPTURE stops film at step 1 (`--allow-screencapture` films normally), Qt
+  Tools > Password Generator filmed, 7-Zip green on both releases; Notepad++ menus (P11) not judged because its
+  updater dialog took the foreground (fixed in setup, not re-run); KeePassXC Entries > New Entry… does not trigger.
+  Follow-ups P17–P23 in `docs/dogfood.md`.
 - CI rule (Amir): sessions do not push or dispatch while iterating; one push and one demo run at the end.
 
 Known limits: real keyboard input during a run lands in the app (re-shoot in a VM/CI); a step whose element is in a
