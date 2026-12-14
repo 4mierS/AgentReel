@@ -414,11 +414,14 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
 
         var locator = step.Target!;
         var timeout = step.Action == ShotAction.WaitFor ? step.Ms ?? _options.FindTimeoutMs : _options.FindTimeoutMs;
-        var (live, match) = await uia.FindAsync(locator, timeout, token, _options.ShotListFolder);
+        //A waitFor checks that something happened: only a (near-)exact name counts (docs/dogfood.md F40, P23).
+        var exactName = step.Action == ShotAction.WaitFor;
+        var (live, match) = await uia.FindAsync(locator, timeout, token, _options.ShotListFolder, exactName);
 
         //Which windows are open says why: a popup menu that closed, one of another process, a dialog in front.
         if (live == null || match == null)
-            return new StepResult(step.Id, step.Action, StepStatus.Failed, start, watch.ElapsedMilliseconds, Drift.Missing, Error: $"{locator} was not found. {uia.DescribeWindows()}");
+            return new StepResult(step.Id, step.Action, StepStatus.Failed, start, watch.ElapsedMilliseconds, Drift.Missing,
+                Error: $"{locator} was not found. {(exactName ? NearMissOf(uia, locator) : "")}{uia.DescribeWindows()}");
 
         var drift = LocatorMatcher.Classify(locator, match);
         string? crop = null;
@@ -479,10 +482,25 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
         }
     }
 
+    /// <summary>
+    /// The element a fuzzy name would have taken, as a sentence ending in a space; empty when there is none.
+    /// </summary>
+    private static string NearMissOf(Uia uia, Locator locator)
+    {
+        try
+        {
+            return LocatorMatcher.NearMiss(locator, uia.Elements().Select(s => s.Info)) is { } near ? LocatorMatcher.DescribeNearMiss(locator, near) + " " : "";
+        }
+        catch (Exception ex) when (ex is System.Windows.Automation.ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return "";
+        }
+    }
+
     private async Task CheckAsync(Uia uia, Expectation expect, CancellationToken token)
     {
-        if (expect.Appears != null && (await uia.FindAsync(expect.Appears, expect.TimeoutMs, token)).Element == null)
-            throw new TimeoutException($"Expected {expect.Appears} to appear.");
+        if (expect.Appears != null && (await uia.FindAsync(expect.Appears, expect.TimeoutMs, token, exactName: true)).Element == null)
+            throw new TimeoutException($"Expected {expect.Appears} to appear. {NearMissOf(uia, expect.Appears)}".TrimEnd());
 
         if (!string.IsNullOrEmpty(expect.WindowTitle))
         {
