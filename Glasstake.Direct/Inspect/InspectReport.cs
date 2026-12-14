@@ -44,7 +44,13 @@ public sealed record InspectReport(
     int Total,
     int? Depth,
     bool Truncated,
-    IReadOnlyList<InspectEntry> Elements);
+    IReadOnlyList<InspectEntry> Elements)
+{
+    /// <summary>
+    /// Set when windows of the app are excluded from screen capture (<see cref="Capture.CaptureExclusion"/>).
+    /// </summary>
+    public string? CaptureNote { get; init; }
+}
 
 /// <summary>
 /// Builds an <see cref="InspectReport"/> from the walked elements and suggests locators. Pure, so the rules are

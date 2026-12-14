@@ -87,6 +87,13 @@ public sealed record ShotRunOptions
     /// an app that is already in shape.
     /// </summary>
     public bool RunSetup { get; init; } = true;
+
+    /// <summary>
+    /// Checks after each step that the app's windows can be filmed (display affinity, black frames; see
+    /// <see cref="Capture.CaptureExclusion"/>). Auto fails the step when the run stops at a failed step (film, baseline)
+    /// and warns when it keeps going (drift).
+    /// </summary>
+    public Capture.CaptureCheck CaptureCheck { get; init; } = Capture.CaptureCheck.Auto;
 }
 
 public enum StepStatus
@@ -118,7 +125,7 @@ public sealed record ShotRun(string ShotList, DateTime Started, int ProcessId, I
     {
         get
         {
-            var parts = new[] { SetupFailure, Direct.StrayInput.Warning(StrayInput), Window?.Note }.Where(w => w != null).ToList();
+            var parts = new[] { SetupFailure, Direct.StrayInput.Warning(StrayInput), Window?.Note, CaptureWarning }.Where(w => w != null).ToList();
             return parts.Count == 0 ? null : string.Join(" ", parts);
         }
     }
@@ -129,6 +136,11 @@ public sealed record ShotRun(string ShotList, DateTime Started, int ProcessId, I
     public string? SetupFailure => Setup?.FirstOrDefault(f => f.Status == StepStatus.Failed) is { } failed
         ? $"The setup failed at \"{failed.Id}\" ({failed.What}): {failed.Error ?? "it did not finish"}. No step was played."
         : null;
+
+    /// <summary>
+    /// Windows of the app a recording cannot show (excluded from capture, or black), when the run only warns about it.
+    /// </summary>
+    public string? CaptureWarning { get; init; }
 
     public bool Succeeded => Steps.All(a => a.Status == StepStatus.Done) && (Setup?.All(a => a.Status == StepStatus.Done) ?? true);
 
@@ -158,11 +170,12 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
         using var input = _options.WatchInput ? InputWatch.Start() : null;
         var frames = _options.StepFramesFolder == null ? null : new StepFrames(_options.StepFramesFolder);
         frames?.Reset();
+        var capture = Capture.CaptureGuard.For(_options);
         ShotRun run;
 
         try
         {
-            run = await PlayAllAsync();
+            run = capture.Annotate(await PlayAllAsync());
         }
         finally
         {
@@ -257,6 +270,9 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
 
                     if (_options.StepDelayMs > 0 && result.Status == StepStatus.Done)
                         await Task.Delay(step.Action == ShotAction.Pause ? 0 : _options.StepDelayMs, token);
+
+                    if (uia != null)
+                        result = capture.Check(uia, result);
 
                     if (frames != null && uia != null && result.Status == StepStatus.Done)
                         SaveFrame(frames, uia, step, watch.ElapsedMilliseconds, ElementMasks.For(list.Masks, step.Id));
