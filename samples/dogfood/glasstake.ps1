@@ -27,7 +27,9 @@ $passOn = 'GLASSTAKE_RECORDINGS', 'GLASSTAKE_SHOTLISTS', 'GLASSTAKE_APP_VERSION'
 
 function Quote([string] $arg) {
   # Windows command line rules (CommandLineToArgvW): quote, double the backslashes before a quote, escape quotes.
-  if ($arg -ne '' -and $arg -notmatch '[\s"]') { return $arg }
+  # Anything but plain characters is quoted, also because the line goes into a .cmd file, where an unquoted > & | < ^
+  # or ( ) would be cmd syntax ("Tools>Benchmark" would redirect).
+  if ($arg -match '^[\w\-.:\\/=,+@]+$') { return $arg }
   '"' + ($arg -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
 }
 
