@@ -21,14 +21,19 @@ public sealed record SuggestedMask(Locator Element, int Padding, string Name)
 /// <param name="Reason">Why it looks volatile, for the author.</param>
 /// <param name="Finds">True when the mask's locator (which never names the value) picks this element. False: no
 /// automation id or type tells it apart; a pixel mask is the fallback.</param>
-public sealed record MaskSuggestion(SuggestedMask Mask, string Window, string ControlType, string? AutomationId, string Value, string Kind, string Reason, bool Finds);
+/// <param name="Optional">True for elements that change only with a value next to them (a quality label, a progress
+/// bar; kinds "dependent" and "progress"): mask them when that value is masked and they changed with it.</param>
+public sealed record MaskSuggestion(SuggestedMask Mask, string Window, string ControlType, string? AutomationId, string Value, string Kind, string Reason, bool Finds, bool Optional = false);
 
 /// <summary>
 /// Suggests element masks for values that look volatile (dogfood P16, F21): clocks and durations, dates, numbers
 /// with a measuring unit (KB/s, MIPS, %, GHz, ms), bare numbers in text, and lines that describe the machine (CPU,
 /// Windows build). Labels and version strings ("7-Zip 24.08 (x64)", "Version 8.6.9") are not suggested: masking them
 /// would hide a true change between releases. Only shown text is looked at (Text, Edit, list and data items, status
-/// bars); buttons and menus are labels. The author confirms each suggestion; nothing is masked by itself.
+/// bars); buttons and menus are labels. Items of option lists and combo boxes are fixed choices, not readings (7-Zip's
+/// dictionary sizes "256 KB" … "4 GB", dogfood F38, P21), and are left out. Labels whose text follows a value next to
+/// them ("Password Quality: Excellent" beside "Entropy: 131.40 bit") and progress bars are optional suggestions. The
+/// author confirms each suggestion; nothing is masked by itself.
 /// </summary>
 public static partial class MaskSuggestions
 {
@@ -51,8 +56,9 @@ public static partial class MaskSuggestions
                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Date();
 
-    // A number with a unit that measures something: sizes, speeds, rates, ratios, times, frequencies, temperatures.
-    [GeneratedRegex(@"(?<![\p{L}\d.,])\d+(?:[,\u00a0\u202f' ]\d{3})*(?:[.,]\d+)?\s?(?:[KMGT]i?B(?:/s)?|B/s|bytes?|[KMG]?bit/s|MIPS|GIPS|%|ms|µs|s|sec|min|fps|[kMG]?Hz|°[CF])(?![\p{L}\d])",
+    // A number with a unit that measures something: sizes, speeds, rates, ratios, times, frequencies, temperatures,
+    // bits (a password's entropy, "131.40 bit"). "32 bit"/"64 bits" is an architecture, as in a version label.
+    [GeneratedRegex(@"(?<![\p{L}\d.,])(?!(?:16|32|64)\s?bits?(?![\p{L}\d/]))\d+(?:[,\u00a0\u202f' ]\d{3})*(?:[.,]\d+)?\s?(?:[KMGT]i?B(?:/s)?|B/s|bytes?|[KMG]?bit/s|bits?|MIPS|GIPS|%|ms|µs|s|sec|min|fps|[kMG]?Hz|°[CF])(?![\p{L}\d])",
                     RegexOptions.CultureInvariant)]
     private static partial Regex Measurement();
 
@@ -67,6 +73,24 @@ public static partial class MaskSuggestions
     // The Windows build ("Windows 10.0 22631", "Windows 10.0.20348"), which differs between machines.
     [GeneratedRegex(@"\bWindows\b.*?\b\d{1,2}\.\d{1,2}[ .]\d{4,5}\b", RegexOptions.CultureInvariant)]
     private static partial Regex WindowsBuild();
+
+    // The whole text is one value: what an option of a list or combo box shows ("256 KB", "4 GB", "16", "75 %").
+    [GeneratedRegex(@"^[+-]?\d+(?:[,\u00a0\u202f' ]\d{3})*(?:[.,]\d+)?\s?\p{L}{0,5}(?:/s)?\s?%?$", RegexOptions.CultureInvariant)]
+    private static partial Regex SingleValue();
+
+    // "Password Quality: Excellent": a label, a colon and a word or two of state (no digits; checked by the caller).
+    [GeneratedRegex(@"^[^:]{2,40}:\s*\p{L}[\p{L} '-]{0,30}$", RegexOptions.CultureInvariant)]
+    private static partial Regex StateLabel();
+
+    /// <summary>
+    /// Vertical pixels between a state label and the value or bar it describes (same row, or the row next to it).
+    /// </summary>
+    private const int NeighbourGap = 40;
+
+    /// <summary>
+    /// Option lists of at least this many items whose texts are all single values are fixed choices.
+    /// </summary>
+    private const int MinOptions = 3;
 
     /// <summary>
     /// Why <paramref name="text"/> looks volatile, or null: (kind, reason). Version strings and labels give null.
@@ -107,22 +131,93 @@ public static partial class MaskSuggestions
     public static IReadOnlyList<MaskSuggestion> Suggest(IReadOnlyList<ElementInfo> all, string? mainWindow = null)
     {
         mainWindow ??= Inspector.MainWindow(all);
+        var found = new Dictionary<ElementInfo, (string Kind, string Reason)>(ReferenceEqualityComparer.Instance);
+
+        foreach (var element in all)
+        {
+            if (ValueTypes.Contains(element.ControlType) && !IsFixedChoice(element, all) && Classify(element.Name, element.ControlType) is { } kind)
+                found[element] = kind;
+        }
+
+        //Second pass: what changes with a value next to it. Only the values found above count as neighbours.
+        var optional = new Dictionary<ElementInfo, (string Kind, string Reason)>(ReferenceEqualityComparer.Instance);
+
+        foreach (var element in all)
+        {
+            if (found.ContainsKey(element))
+                continue;
+
+            if (element.ControlType == "ProgressBar")
+                optional[element] = ("progress", "a bar that shows a value (a strength meter, progress): mask it when that value is masked");
+            else if (IsStateLabel(element) && Neighbour(element, all, found) is { } next)
+                optional[element] = ("dependent", $"its text may follow the value next to it (\"{OneLine(next.Name ?? next.ControlType)}\"): mask it with that value if it changed too");
+        }
+
         var list = new List<MaskSuggestion>();
 
         foreach (var element in all)
         {
-            if (!ValueTypes.Contains(element.ControlType) || Classify(element.Name, element.ControlType) is not { } found)
-                continue;
-
-            var (locator, finds) = Inspector.Suggest(element, all, mainWindow, useName: false);
-            var what = element.AutomationId != null ? $"#{element.AutomationId}" : element.ControlType;
-            var name = string.IsNullOrEmpty(element.WindowTitle) ? $"{found.Kind} {what}" : $"{element.WindowTitle} {found.Kind} {what}";
-            var value = element.Name!.ReplaceLineEndings(" ");
-
-            list.Add(new MaskSuggestion(new SuggestedMask(locator, 0, name), element.WindowTitle, element.ControlType, element.AutomationId, value, found.Kind,
-                finds ? found.Reason : found.Reason + "; no locator without the value finds it: use a pixel mask", finds));
+            if (found.TryGetValue(element, out var value))
+                list.Add(Make(element, all, mainWindow, value, false));
+            else if (optional.TryGetValue(element, out var maybe))
+                list.Add(Make(element, all, mainWindow, maybe, true));
         }
 
         return list;
+    }
+
+    private static MaskSuggestion Make(ElementInfo element, IReadOnlyList<ElementInfo> all, string? mainWindow, (string Kind, string Reason) found, bool optional)
+    {
+        var (locator, finds) = Inspector.Suggest(element, all, mainWindow, useName: false);
+        var what = element.AutomationId != null ? $"#{element.AutomationId}" : element.ControlType;
+        var name = string.IsNullOrEmpty(element.WindowTitle) ? $"{found.Kind} {what}" : $"{element.WindowTitle} {found.Kind} {what}";
+        var value = (element.Name ?? "").ReplaceLineEndings(" ");
+
+        return new MaskSuggestion(new SuggestedMask(locator, 0, name), element.WindowTitle, element.ControlType, element.AutomationId, value, found.Kind,
+            finds ? found.Reason : found.Reason + "; no locator without the value finds it: use a pixel mask", finds, optional);
+    }
+
+    /// <summary>
+    /// True for an option of a list a user picks from: anything inside a combo box (its items and its selection
+    /// box), and the items of a list whose items (at least <see cref="MinOptions"/>, same window and parent) all show
+    /// a single value ("256 KB" … "4 GB"). Readings are text or data items, not the options of a list.
+    /// </summary>
+    public static bool IsFixedChoice(ElementInfo element, IReadOnlyList<ElementInfo> all)
+    {
+        if (element.Path.Any(a => a.StartsWith("ComboBox#", StringComparison.Ordinal)))
+            return true;
+
+        if (element.ControlType != "ListItem" || element.Path.Count == 0 || !element.Path[^1].StartsWith("List#", StringComparison.Ordinal))
+            return false;
+
+        var siblings = all.Where(w => w.ControlType == "ListItem" && w.WindowTitle == element.WindowTitle && w.Path.SequenceEqual(element.Path)).ToList();
+
+        return siblings.Count >= MinOptions && siblings.All(a => a.Name != null && SingleValue().IsMatch(a.Name.Trim()));
+    }
+
+    /// <summary>
+    /// "Password Quality: Excellent": a text label with a state after its colon and no digits ("Dictionary size:" has
+    /// nothing after it, "Entropy: 131.40 bit" is a value itself).
+    /// </summary>
+    public static bool IsStateLabel(ElementInfo element) =>
+        element.ControlType == "Text" && element.Name is { } name && !name.Any(char.IsAsciiDigit) && StateLabel().IsMatch(name.Trim());
+
+    private static ElementInfo? Neighbour(ElementInfo label, IReadOnlyList<ElementInfo> all, IReadOnlyDictionary<ElementInfo, (string Kind, string Reason)> values) =>
+        all.Where(w => !ReferenceEquals(w, label) && w.WindowTitle == label.WindowTitle && (values.ContainsKey(w) || w.ControlType == "ProgressBar"))
+            .Select(s => (Element: s, Gap: Gap(label.Bounds, s.Bounds)))
+            .Where(w => w.Gap <= NeighbourGap)
+            .OrderBy(o => o.Gap)
+            .Select(s => s.Element)
+            .FirstOrDefault();
+
+    /// <summary>
+    /// Vertical pixels between two boxes; 0 when they share a row.
+    /// </summary>
+    private static int Gap(Box a, Box b) => Math.Max(0, Math.Max(a.Y, b.Y) - Math.Min(a.Y + a.Height, b.Y + b.Height));
+
+    private static string OneLine(string text)
+    {
+        var line = text.ReplaceLineEndings(" ");
+        return line.Length <= 40 ? line : line[..37] + "…";
     }
 }
