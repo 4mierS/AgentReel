@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
+using Glasstake.Direct.Processes;
 
 namespace Glasstake.Direct;
 
@@ -13,11 +14,21 @@ namespace Glasstake.Direct;
 public sealed record LiveElement(AutomationElement Element, ElementInfo Info, AutomationElement TopWindow, Rect? ScreenBox = null);
 
 /// <summary>
-/// UI Automation access for one app (one process): its top-level windows, their element trees, and actions on
-/// elements. Actions use UIA patterns; real mouse and keyboard input is the fallback and only goes to this app.
+/// UI Automation access for one app: its top-level windows (those of its own helper processes too, see
+/// <see cref="ProcessFamily"/>), their element trees, and actions on elements. Actions use UIA patterns; real mouse and
+/// keyboard input is the fallback and only goes to this app.
 /// </summary>
-public sealed class Uia(int processId)
+public sealed class Uia
 {
+    /// <param name="processId">The app's process (the one launched or attached to).</param>
+    /// <param name="followChildProcesses">Also take the windows of the helper processes the app starts from its own
+    /// folder (7-Zip shows its benchmark from 7zG.exe). On by default.</param>
+    public Uia(int processId, bool followChildProcesses = true)
+    {
+        ProcessId = processId;
+        Family = followChildProcesses ? new ProcessFamily(processId) : null;
+    }
+
     /// <summary>
     /// Stops walking huge trees (data grids with thousands of cells).
     /// </summary>
@@ -25,28 +36,60 @@ public sealed class Uia(int processId)
 
     private const int MaxDepth = 40;
 
-    public int ProcessId { get; } = processId;
+    public int ProcessId { get; }
+
+    /// <summary>
+    /// The app's process family; null when only <see cref="ProcessId"/> is followed.
+    /// </summary>
+    public ProcessFamily? Family { get; }
+
+    /// <summary>
+    /// The ids of the app's running processes, <see cref="ProcessId"/> first.
+    /// </summary>
+    public IReadOnlyList<int> ProcessIds => Family?.Ids() ?? [ProcessId];
+
+    /// <summary>
+    /// True when <paramref name="processId"/> is one of the app's processes, so input may go there.
+    /// </summary>
+    public bool Owns(int processId) => processId == ProcessId || ProcessIds.Contains(processId);
 
     /// <summary>
     /// The app's top-level windows, main window first (the one without an owner comes first in z-order rarely, so
-    /// the biggest is taken as main).
+    /// the biggest is taken as main), then its open popup menus.
     /// </summary>
     /// <remarks>
     /// The windows come from Win32 (EnumWindows), not from a search of the desktop's UIA children: such a search asks
     /// every program's windows, and one hung program (a suspended store app) adds seconds to every call.
+    /// A Win32 popup menu (class <c>#32768</c>, control type Menu) is a top-level window of its own that UIA lists under
+    /// the desktop, not under the menu item that opened it, so its items are only found when it is walked as well
+    /// (Notepad++, docs/dogfood.md F14).
     /// </remarks>
     public IReadOnlyList<AutomationElement> TopWindows()
     {
         var windows = new List<AutomationElement>();
+        var menus = new List<AutomationElement>();
 
-        foreach (var hwnd in Native.TopLevelWindows(ProcessId))
+        foreach (var hwnd in Native.TopLevelWindowsOf(ProcessIds))
         {
             try
             {
                 var window = AutomationElement.FromHandle(hwnd);
+                var type = window.Current.ControlType;
+
+                if (type != ControlType.Window && type != ControlType.Menu)
+                    continue;
+
+                if (type == ControlType.Menu)
+                {
+                    //Taken whatever UIA calls its parent: the Win32 menu proxy also lists an opened submenu under the
+                    //item that opened it, but not every way of opening it does (a real click instead of Expand). Items
+                    //found twice score the same, and the first (under the item) wins.
+                    menus.Add(window);
+                    continue;
+                }
 
                 //Owned windows that UIA lists under their owner are walked from there (see Elements).
-                if (window.Current.ControlType == ControlType.Window && Equals(TreeWalker.ControlViewWalker.GetParent(window), AutomationElement.RootElement))
+                if (Equals(TreeWalker.ControlViewWalker.GetParent(window), AutomationElement.RootElement))
                     windows.Add(window);
             }
             catch (Exception ex) when (ex is ElementNotAvailableException or ArgumentException or InvalidOperationException)
@@ -55,7 +98,22 @@ public sealed class Uia(int processId)
             }
         }
 
-        return windows.OrderByDescending(o => Area(o.Current.BoundingRectangle)).ToList();
+        return windows.OrderByDescending(o => Area(o.Current.BoundingRectangle)).Concat(menus).ToList();
+    }
+
+    /// <summary>
+    /// True for an open popup menu among <see cref="TopWindows"/>.
+    /// </summary>
+    public static bool IsPopupMenu(AutomationElement top)
+    {
+        try
+        {
+            return top.Current.ControlType == ControlType.Menu;
+        }
+        catch (ElementNotAvailableException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -66,7 +124,7 @@ public sealed class Uia(int processId)
     /// </summary>
     public async Task WaitForWebContentAsync(CancellationToken token)
     {
-        if (Native.TopLevelWindows(ProcessId).Any(Native.IsChromium))
+        if (Native.TopLevelWindowsOf(ProcessIds).Any(Native.IsChromium))
             await Task.Delay(1500, token);
     }
 
@@ -74,7 +132,7 @@ public sealed class Uia(int processId)
     /// True when a Chromium window of the app shows no page in UI Automation yet (no Document element).
     /// </summary>
     private bool WebTreeMissing(IReadOnlyList<LiveElement> elements) =>
-        !elements.Any(a => a.Info.ControlType == "Document") && Native.TopLevelWindows(ProcessId).Any(Native.IsChromium);
+        !elements.Any(a => a.Info.ControlType == "Document") && Native.TopLevelWindowsOf(ProcessIds).Any(Native.IsChromium);
 
     /// <summary>
     /// The titles of all the app's windows, including owned dialogs that UIA lists under their owner.
@@ -84,7 +142,7 @@ public sealed class Uia(int processId)
         var titles = new List<string>();
         var isWindow = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window);
 
-        foreach (var window in TopWindows())
+        foreach (var window in TopWindows().Where(w => !IsPopupMenu(w)))
         {
             try
             {
@@ -115,13 +173,29 @@ public sealed class Uia(int processId)
         cache.Add(AutomationElement.BoundingRectangleProperty);
         cache.Add(AutomationElement.IsOffscreenProperty);
 
+        string? mainTitle = null;
+
         foreach (var window in TopWindows())
         {
             var origin = window.Current.BoundingRectangle;
             var title = window.Current.Name ?? "";
+            List<string> path = [];
+
+            //A popup menu belongs to the window it was opened from: its items are in that window for a locator's
+            //"window", and the menu (named after the item that opened it) starts their path, so "Options" in the
+            //Tools menu and in the View menu stay apart.
+            if (IsPopupMenu(window))
+            {
+                path.Add(Segment(InfoOf(window, title, origin, [], cached: false)));
+                title = mainTitle ?? title;
+            }
+            else
+            {
+                mainTitle ??= title;
+            }
 
             using (cache.Activate())
-                Walk(TreeWalker.ControlViewWalker, window, window, title, origin, [], 0, list, cache);
+                Walk(TreeWalker.ControlViewWalker, window, window, title, origin, path, 0, list, cache);
 
             if (list.Count >= MaxElements)
                 break;
@@ -239,7 +313,8 @@ public sealed class Uia(int processId)
             if (watch.ElapsedMilliseconds - nudged >= 1000 && WebTreeMissing(elements))
             {
                 nudged = watch.ElapsedMilliseconds;
-                Native.NudgeChromium(ProcessId);
+                foreach (var id in ProcessIds)
+                    Native.NudgeChromium(id);
             }
 
             if (watch.ElapsedMilliseconds >= timeoutMs)
@@ -480,9 +555,11 @@ public sealed class Uia(int processId)
         var codes = Native.ParseKeys(keys);
 
         live.Element.SetFocus();
-        Native.BringToFront(new IntPtr(live.TopWindow.Current.NativeWindowHandle));
 
-        if (Native.ForegroundProcessId() != ProcessId)
+        if (!IsPopupMenu(live.TopWindow))
+            Native.BringToFront(new IntPtr(live.TopWindow.Current.NativeWindowHandle));
+
+        if (!Owns(Native.ForegroundProcessId()))
             throw new InvalidOperationException("The app is not in the foreground, so no keys were sent.");
 
         Native.SendKeys(codes);
@@ -504,12 +581,14 @@ public sealed class Uia(int processId)
         if (bounds.IsEmpty)
             throw new InvalidOperationException($"{live.Info.ControlType} \"{live.Info.Name}\" has no visible area to click.");
 
-        Native.BringToFront(new IntPtr(live.TopWindow.Current.NativeWindowHandle));
+        //Bringing a popup menu's window to the front would close the menu; it is on top already.
+        if (!IsPopupMenu(live.TopWindow))
+            Native.BringToFront(new IntPtr(live.TopWindow.Current.NativeWindowHandle));
 
         var x = (int)(bounds.X + bounds.Width / 2);
         var y = (int)(bounds.Y + bounds.Height / 2);
 
-        if (Native.ProcessIdAt(x, y) != ProcessId)
+        if (!Owns(Native.ProcessIdAt(x, y)))
             throw new InvalidOperationException($"Another window covers {live.Info.ControlType} \"{live.Info.Name}\", so it was not clicked.");
 
         Native.Click(x, y, clicks);
@@ -652,6 +731,12 @@ internal static partial class Native
         ((List<IntPtr>)GCHandle.FromIntPtr(state).Target!).Add(hwnd);
         return 1;
     }
+
+    /// <summary>
+    /// Visible top-level windows in z-order of several processes (an app and its helper processes).
+    /// </summary>
+    public static List<IntPtr> TopLevelWindowsOf(IReadOnlyCollection<int> processIds) =>
+        processIds.Count == 1 ? TopLevelWindows(processIds.First()) : TopLevelWindows(null).Where(w => processIds.Contains(ProcessIdOf(w))).ToList();
 
     /// <summary>
     /// Visible top-level windows in z-order, of one process or (null) of all.

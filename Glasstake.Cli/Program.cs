@@ -42,10 +42,13 @@ public static class Program
                      frame of the window per step (baseline/steps/) for the visual compare.
           drift      Play it against the current build and compare every step with the baseline (drift.json/html/png):
                      the elements and, when the baseline has step frames, the look (visual.json, visual/).
-          film       Play and record it (a take with shots.json).
+          film       Play and record it (a take with shots.json). Stops at the first failed step (nothing more is
+                     clicked); the take is kept, marked failed, and not exported (exit code 2).
           reshoot    Film it again and place the anchored edits (edits.json) on the new take; saves a version for review
-                     and writes the text guide of the new take (guide.md and images/).
-          guide      Write the text guide (guide.md, one screenshot per step) of the shot list's newest take.
+                     and writes the text guide of the new take (guide.md and images/). Stops at the first failed step:
+                     no version and no guide (exit code 2).
+          guide      Write the text guide (guide.md, one screenshot per step) of the shot list's newest take. Refuses a
+                     take whose steps failed (exit code 2) unless --allow-failed.
           check      Check every video in the registry (glasstake.json, default: in the current folder) against the
                      current build: unchanged, changed or broken, by structure and by look (visualThreshold and masks
                      from the registry). Writes check.json and check.md.
@@ -61,6 +64,8 @@ public static class Program
           --recordings <dir>   Where takes are stored (default %LOCALAPPDATA%\Glasstake\Recordings).
           --guide <folder>     reshoot: where the guide goes (default: <out>/guide).
           --language <en|de>   guide, reshoot, check --reshoot: language of the guide's step texts (captions stay).
+          --allow-failed       guide: write the guide of a take whose steps failed anyway. It starts with a warning
+                               listing them, and publish refuses it unless forced too.
           --video <id>         check: only this video (repeat for more).
           --reshoot            check: re-shoot the changed videos; the new versions wait for approval (nothing is
                                published). Each is exported to <out>/<id>/<id>.mp4, its guide to <out>/<id>/guide/.
@@ -73,7 +78,9 @@ public static class Program
                                check.md and the pull request (default: GLASSTAKE_APP_VERSION, else the app's file
                                version).
 
-        Exit codes: 0 fine, 1 error, 2 needs review (drift, missing steps, dropped edits; check: any video not unchanged).
+        Exit codes: 0 fine, 1 error (baseline: no step got a snapshot), 2 needs review (drift, missing steps, dropped
+        edits, a failed step while filming, a guide of a failed take, an incomplete baseline; check: any video not
+        unchanged).
         """;
 
     [STAThread]
@@ -83,6 +90,17 @@ public static class Program
         {
             //The work is async; the STA main thread only waits (WPF imaging in the editing code needs no dispatcher).
             return RunAsync(args).GetAwaiter().GetResult();
+        }
+        //A take whose steps failed, where a good one was needed (reshoot, guide): a person has to look.
+        catch (FailedTakeException ex)
+        {
+            Console.Error.WriteLine("glasstake: " + ex.Message);
+
+            foreach (var step in ex.Steps)
+                Console.Error.WriteLine("  " + step);
+
+            Summary($"> ⚠ {ex.Message}");
+            return NeedsReview;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or InvalidDataException or JsonException or RegistryException)
         {
@@ -95,6 +113,7 @@ public static class Program
     {
         if (args.Length >= 1 && args[0].Equals("publish", StringComparison.OrdinalIgnoreCase)) return await PublishCommand.RunAsync(args[1..]);
         if (args.Length >= 1 && args[0].Equals("connect", StringComparison.OrdinalIgnoreCase)) return ConnectCommand.Run(args[1..]);
+        if (args.Length >= 1 && args[0].Equals("inspect", StringComparison.OrdinalIgnoreCase)) return await InspectCommand.RunAsync(args[1..]);
         if (args.Length >= 1 && args[0].ToLowerInvariant() is "approve" or "reject" or "status") return ApprovalCommand.Run(args[0].ToLowerInvariant(), args[1..]);
         if (args.Length >= 1 && args[0].Equals("check", StringComparison.OrdinalIgnoreCase))
         {
@@ -128,6 +147,9 @@ public static class Program
         if (options.Guide != null && command != "reshoot")
             throw new ArgumentException("--guide belongs to 'glasstake reshoot'; 'glasstake guide' takes --out.");
 
+        if (options.AllowFailed && command != "guide")
+            throw new ArgumentException("--allow-failed belongs to 'glasstake guide' (and publish): film and reshoot always stop at a failed step.");
+
         if (options.Recordings != null)
             Environment.SetEnvironmentVariable(RecordingStore.FolderVariable, Path.GetFullPath(options.Recordings));
 
@@ -146,24 +168,32 @@ public static class Program
 
     private static async Task<int> BaselineAsync(ShotList list, string folder, Options options)
     {
-        var crops = Path.Combine(folder, ShotListStore.BaselineFolder);
-
-        if (Directory.Exists(crops))
-            Directory.Delete(crops, true);
+        //Recorded next to the baseline first: the current one stays when this run records nothing.
+        var crops = BaselineCoverage.NewFolder(folder);
 
         //Step frames go to baseline/steps/: what visual drift compares later runs with.
         var run = await new ShotPlayer(new ShotRunOptions { StepDelayMs = options.StepDelayMs ?? 300, CropFolder = crops, StepFramesFolder = crops }).RunAsync(list);
+        var coverage = BaselineCoverage.Of(list, run);
+
+        BaselineCoverage.Finish(folder, crops, keep: !coverage.None);
 
         //What the author wrote (paths included) stays; only the snapshots are new. --app/--args are not saved.
-        var saved = ShotList.Load(folder);
-        ShotAuthor.WithBaseline(saved, run, ShotListStore.BaselineFolder).Save(folder);
+        if (!coverage.None)
+            ShotAuthor.WithBaseline(ShotList.Load(folder), run, ShotListStore.BaselineFolder).Save(folder);
 
         Print(run);
-        Console.WriteLine(run.Succeeded ? "Baseline saved." : "Baseline saved for the steps that played; fix the failed step and run again.");
-        Summary($"### Baseline of `{list.Name}`\n\n{(run.Succeeded ? "All steps played." : "Some steps failed.")}{Warn(run.Warning)}");
+        Console.WriteLine(coverage.Describe());
+        Summary($"### Baseline of `{list.Name}`\n\n{coverage.Describe().Replace(Environment.NewLine, "\n\n", StringComparison.Ordinal)}{Warn(run.Warning)}");
 
-        return run.Succeeded ? Ok : Error;
+        return BaselineExitCode(run, coverage);
     }
+
+    /// <summary>
+    /// 0 when every step played and every step with an element got a snapshot, 1 when none did (no baseline), 2 when
+    /// some did (a baseline with gaps: a person fixes the shot list).
+    /// </summary>
+    internal static int BaselineExitCode(ShotRun run, BaselineCoverage coverage) =>
+        coverage.None ? Error : coverage.Complete && run.Succeeded ? Ok : NeedsReview;
 
     private static async Task<int> DriftAsync(ShotList list, string folder, Options options)
     {
@@ -208,11 +238,26 @@ public static class Program
         Console.WriteLine($"Take: {film.Recording.Folder}");
         Print(film.Run);
 
-        await ExportAsync(film.Recording, options);
-        Summary($"### Filmed `{list.Name}`\n\n{film.Take.Steps.Count(c => c.Played)} of {film.Take.Steps.Count} steps played, {film.Recording.Duration / 1000.0:0.0} s.{Warn(film.Run.Warning)}");
+        if (film.Take.Failed)
+        {
+            //Not exported: a failed take is no video for anyone.
+            Console.WriteLine(FilmFailure(film));
+            Summary($"### Filming `{list.Name}` failed\n\n{FilmFailure(film)}{Warn(film.Run.Warning)}");
+            return NeedsReview;
+        }
 
-        return film.Take.Steps.All(a => a.Played) ? Ok : NeedsReview;
+        await ExportAsync(film.Recording, options);
+        Summary($"### Filmed `{list.Name}`\n\n{film.Take.Steps.Count} steps played, {film.Recording.Duration / 1000.0:0.0} s.{Warn(film.Run.Warning)}");
+
+        return Ok;
     }
+
+    /// <summary>
+    /// What a failed film says: where it stopped, that the take is kept but marked failed, and that it is not exported.
+    /// </summary>
+    internal static string FilmFailure(FilmResult film) =>
+        $"{film.Take.Failure ?? FailedTakeException.Describe("Filming failed", film.Take)} The take '{film.Recording.Id}' is kept, marked failed: " +
+        "it is not exported, and guide, reshoot and publish do not use it. Fix the shot list and film again.";
 
     private static async Task<int> ReshootAsync(ShotList list, string folder, Options options)
     {
@@ -251,6 +296,11 @@ public static class Program
         var output = options.Out == null ? Path.Combine(folder, GuideFolder) : Path.GetFullPath(options.Out);
 
         Console.WriteLine($"Guide of take '{latest.Recording.Id}'.");
+
+        if (latest.Take.Failed && options.AllowFailed)
+            Console.WriteLine($"Warning: forced guide of a failed take ({string.Join("; ", latest.Take.DescribeFailures())}). It starts with a warning; publish refuses it unless forced.");
+
+        //A failed take throws FailedTakeException (exit 2) unless --allow-failed.
         var guide = await WriteGuideAsync(list, folder, latest.Recording, latest.Take, output, options);
         Print(guide);
         Summary($"### Guide of `{list.Name}`\n\n{guide.Describe()}");
@@ -268,12 +318,13 @@ public static class Program
         try
         {
             var source = new GuideSource(list, take, recording.Frames, null, ShotEdits.Load(folder), ShotDraft.Load(folder)?.Goal);
-            var result = await GuideExport.ExportAsync(source, output, new GuideOptions(Culture(options.Language)));
+            var result = await GuideExport.ExportAsync(source, output, new GuideOptions(Culture(options.Language), AllowFailed: options.AllowFailed));
             var path = relativeTo == null ? result.Path : Path.GetRelativePath(relativeTo, result.Path).Replace('\\', '/');
 
             return new PendingGuide(path, result.Guide.Steps.Count, result.Images.Count, result.Changed.Count, result.Redacted.Count, result.PrivacyWarning);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or NotSupportedException or InvalidDataException or JsonException or ArgumentException)
+        //A failed take is no guide error: it goes up (guide: exit 2).
+        catch (Exception ex) when (ex is not FailedTakeException && ex is InvalidOperationException or IOException or UnauthorizedAccessException or NotSupportedException or InvalidDataException or JsonException or ArgumentException)
         {
             return new PendingGuide(null, 0, 0, 0, 0, null, ex.Message);
         }
@@ -568,6 +619,11 @@ internal sealed record Options(string? App, string? Arguments, string? Out, stri
     public bool Reshoot { get; init; }
 
     /// <summary>
+    /// guide: write the guide of a failed take anyway (with a warning).
+    /// </summary>
+    public bool AllowFailed { get; init; }
+
+    /// <summary>
     /// film/reshoot --export, check --reshoot: the export preset.
     /// </summary>
     public string? Preset { get; init; }
@@ -596,6 +652,12 @@ internal sealed record Options(string? App, string? Arguments, string? Out, stri
             if (args[i] == "--reshoot")
             {
                 options = options with { Reshoot = true };
+                continue;
+            }
+
+            if (args[i] == "--allow-failed")
+            {
+                options = options with { AllowFailed = true };
                 continue;
             }
 

@@ -16,7 +16,7 @@ namespace Glasstake.Mcp;
 [McpServerToolType]
 public sealed class PublishTools(ILogger<PublishTools> logger)
 {
-    [McpServerTool(Name = "publish"), Description("Publishes re-shot videos and their guides into the docs repository named by the video registry (glasstake.json, the video's \"publish\" entry, docs/publish.md): copies the MP4, GIF and guide.md with images/ to their places, commits on the branch glasstake/<id>, pushes and opens a pull request that lists what changed, the privacy result and before/after links. Merging the pull request is the approval. Nothing happens when the docs repository already has the same files; running it again updates the same branch and pull request. By default the files come from the newest check run (glasstake check --reshoot, check.json): only re-shot versions are published, never unchanged, broken or failed ones. dryRun is on by default: show the user what would change and publish (dryRun false) only after they agree. A version with privacy findings, or files given by hand (never scanned), needs acceptPrivacy, which you set only after the user looked at the video. The GitHub token is read from the environment (GLASSTAKE_GITHUB_TOKEN, GITHUB_TOKEN or GH_TOKEN), never from a file or a parameter.")]
+    [McpServerTool(Name = "publish"), Description("Publishes re-shot videos and their guides into the docs repository named by the video registry (glasstake.json, the video's \"publish\" entry, docs/publish.md): copies the MP4, GIF and guide.md with images/ to their places, commits on the branch glasstake/<id>, pushes and opens a pull request that lists what changed, the privacy result and before/after links. Merging the pull request is the approval. Nothing happens when the docs repository already has the same files; running it again updates the same branch and pull request. By default the files come from the newest check run (glasstake check --reshoot, check.json): only re-shot versions are published, never unchanged, broken or failed ones; a guide made from a take whose steps failed is refused (an error listing the steps) unless allowFailed. dryRun is on by default: show the user what would change and publish (dryRun false) only after they agree. A version with privacy findings, or files given by hand (never scanned), needs acceptPrivacy, which you set only after the user looked at the video. The GitHub token is read from the environment (GLASSTAKE_GITHUB_TOKEN, GITHUB_TOKEN or GH_TOKEN), never from a file or a parameter.")]
     public async Task<PublishInfo> Publish(
         [Description("The registry file or the folder that holds glasstake.json.")] string registry,
         [Description("Video ids to publish. Default: every video with a publish entry.")] string[]? videoIds = null,
@@ -26,6 +26,7 @@ public sealed class PublishTools(ILogger<PublishTools> logger)
         [Description("A guide folder (guide.md and images/, as export_guide writes it) to publish (exactly one video id).")] string? guideFolder = null,
         [Description("Publish although Privacy Shield found something, could not scan, or the files were given by hand. Only after the user looked at the video and agreed.")] bool acceptPrivacy = false,
         [Description("Only report what would change; commit, push and open nothing. Default true.")] bool dryRun = true,
+        [Description("Publish a guide that was forced from a take whose steps failed (export_guide with allowFailed; it shows a warning). Without it such a video is refused with an error. Only when the user asked for it.")] bool allowFailed = false,
         CancellationToken cancellationToken = default)
     {
         VideoRegistry loaded;
@@ -68,7 +69,7 @@ public sealed class PublishTools(ILogger<PublishTools> logger)
 
         try
         {
-            outcomes = await Publisher.PublishAsync(chosen.Select(ToPublish).ToList(), loaded.Folder, check, sources, acceptPrivacy, dryRun, cancellationToken: cancellationToken);
+            outcomes = await Publisher.PublishAsync(chosen.Select(ToPublish).ToList(), loaded.Folder, check, sources, acceptPrivacy, dryRun, cancellationToken: cancellationToken, allowFailed: allowFailed);
         }
         catch (Exception ex) when (ex is PublishException or IOException or JsonException)
         {
@@ -77,6 +78,10 @@ public sealed class PublishTools(ILogger<PublishTools> logger)
 
         foreach (var outcome in outcomes)
             logger.LogInformation("Publish {Line}", outcome.Describe());
+
+        //A guide of a failed take is an error, not a quiet skip: the agent must not report it as published or pending.
+        if (outcomes.Any(a => a.Skipped?.StartsWith(PublishPlanner.FailedTakeSkip, StringComparison.Ordinal) == true))
+            throw new McpException("Refused: " + string.Join("\n", outcomes.Select(s => s.Describe())));
 
         return new PublishInfo(check, dryRun, outcomes.Select(s => new PublishVideoInfo(
             s.VideoId,

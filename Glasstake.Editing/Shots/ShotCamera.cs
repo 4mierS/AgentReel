@@ -141,7 +141,8 @@ public sealed class ShotCamera(ICaptureService capture, ShotList list, FilmOptio
             steps.Add(new TakeStep(step.Id, step.Action, result.Status, from, to, element, result.Drift, step.Caption, result.Error, _dialogs.TryGetValue(step.Id, out var dialog) ? dialog : null));
         }
 
-        Take = new ShotTake(list.Name, DateTime.Now, _region, steps);
+        //A take whose steps did not all play is kept, marked failed, so nothing downstream takes it for a good one.
+        Take = new ShotTake(list.Name, DateTime.Now, _region, steps, ShotTake.FailureOf(steps));
         Take.Save(Recording.Folder);
     }
 

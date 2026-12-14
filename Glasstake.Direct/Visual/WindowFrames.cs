@@ -14,15 +14,21 @@ public static class WindowFrames
     /// <summary>
     /// The app's frontmost window as a frame; null when it has no visible window or it cannot be rendered.
     /// </summary>
-    public static Picture? Capture(int processId) => CaptureWindow(processId)?.Frame;
+    public static Picture? Capture(int processId) => Capture([processId]);
 
     /// <summary>
-    /// The app's frontmost window as a frame, with the window it shows.
+    /// The frontmost window of any of the app's processes (a dialog of a helper process counts, see
+    /// <see cref="Uia.ProcessIds"/>).
     /// </summary>
-    public static (Picture Frame, IntPtr Window)? CaptureWindow(int processId)
+    public static Picture? Capture(IReadOnlyCollection<int> processIds) => CaptureWindow(processIds)?.Frame;
+
+    /// <summary>
+    /// The frontmost window of any of the app's processes as a frame, with the window it shows.
+    /// </summary>
+    public static (Picture Frame, IntPtr Window)? CaptureWindow(IReadOnlyCollection<int> processIds)
     {
         //EnumWindows lists top-level windows in z-order, frontmost first; owned dialogs are top-level windows too.
-        var windows = Native.TopLevelWindows(processId);
+        var windows = Native.TopLevelWindowsOf(processIds);
 
         (Picture, IntPtr)? small = null;
 
@@ -48,7 +54,7 @@ public static class WindowFrames
     /// </summary>
     internal static (Picture Frame, IReadOnlyList<MaskElement> Elements)? CaptureStep(Uia uia, IReadOnlyList<VisualMask> masks)
     {
-        if (CaptureWindow(uia.ProcessId) is not var (frame, hwnd))
+        if (CaptureWindow(uia.ProcessIds) is not var (frame, hwnd))
             return null;
 
         if (masks.Count == 0 || !Crops.WindowOrigin(hwnd, out var x, out var y))

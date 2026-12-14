@@ -68,13 +68,20 @@ public sealed class GuideExportTests : IDisposable
 
     private static GuideSource Source(List<RecordedFrame> frames, ShotEdits? edits = null) => new(Invoice(), Take(), frames, null, edits ?? ShotEdits.Empty);
 
+    /// <summary>
+    /// The fixture's take has a failed step (refresh): the layout tests force the guide (F1), which only adds the
+    /// warning on top. <see cref="A_take_with_failed_steps_gives_no_guide_unless_forced"/> checks the refusal.
+    /// </summary>
+    private static Task<GuideResult> Export(GuideSource source, string folder, GuideOptions? options = null, GuidePrivacy? privacy = null) =>
+        GuideExport.ExportAsync(source, folder, (options ?? new GuideOptions()) with { AllowFailed = true }, privacy);
+
     private static GuidePrivacy Clean() => new(Scanner: (frames, _) => Task.FromResult(new PrivacyScan([], frames.Count, frames.Count, "en-US", TimeSpan.Zero)));
 
     [Fact]
     public async Task The_guide_has_a_title_one_section_per_step_and_a_screenshot_per_filmed_step()
     {
         var output = Path.Combine(_folder, "out");
-        var result = await GuideExport.ExportAsync(Source(Frames()), output, privacy: Clean());
+        var result = await Export(Source(Frames()), output, privacy: Clean());
         var markdown = File.ReadAllText(Path.Combine(output, "guide.md"));
 
         //Pause and close without a caption are left out; the missing step stays, without a picture.
@@ -83,7 +90,9 @@ public sealed class GuideExportTests : IDisposable
         Assert.Equal(3, Directory.GetFiles(Path.Combine(output, "images")).Length);
 
         Assert.StartsWith("<!-- Made by Glasstake from the shot list \"invoice-export\".", markdown);
-        Assert.Contains("\n# Export an invoice as PDF.\n\n## 1.", markdown);
+        //Forced from a take with a failed step: the warning sits between the title and step 1.
+        Assert.Contains("\n# Export an invoice as PDF.\n\n> **Warning: this guide is incomplete.**", markdown);
+        Assert.Contains("> Fix the shot list and film it again before publishing this guide.\n\n## 1.", markdown);
         Assert.Contains("\n## 1. Open Invoices\n\nStart the app\n\n![Start the app](images/01-open.png)\n", markdown);
         Assert.Contains("\n## 2. Type “Acme Corp” into ", markdown);
         Assert.Contains("\n## 3. Click Export\n\nClick the “Export…” button\n\n![Click the “Export…” button](images/03-export.png)\n", markdown);
@@ -99,7 +108,7 @@ public sealed class GuideExportTests : IDisposable
     public async Task Clicks_show_the_frame_before_the_click_and_other_steps_their_result()
     {
         var output = Path.Combine(_folder, "out");
-        await GuideExport.ExportAsync(Source(Frames()), output, new GuideOptions(Highlight: false), Clean());
+        await Export(Source(Frames()), output, new GuideOptions(Highlight: false), Clean());
 
         //open ends at 500: frame 4. customer (type) ends at 1000: frame 9. export (click) starts at 1300: frame 13.
         Assert.Equal(Gray(4), Pixel(output, "images/01-open.png", 5, 5));
@@ -111,7 +120,7 @@ public sealed class GuideExportTests : IDisposable
     public async Task The_steps_element_gets_a_highlight_box_around_it()
     {
         var output = Path.Combine(_folder, "out");
-        await GuideExport.ExportAsync(Source(Frames()), output, privacy: Clean());
+        await Export(Source(Frames()), output, privacy: Clean());
 
         //Export button at 200, 150, 80x24, padding 6, outline 2 px outside: the box starts at 192, 142.
         Assert.Equal(HighlightItem.Color, Pixel(output, "images/03-export.png", 193, 160));
@@ -129,15 +138,15 @@ public sealed class GuideExportTests : IDisposable
         var first = Path.Combine(_folder, "first");
         var second = Path.Combine(_folder, "second");
 
-        var one = await GuideExport.ExportAsync(Source(frames), first, privacy: Clean());
-        var two = await GuideExport.ExportAsync(Source(frames), second, privacy: Clean());
+        var one = await Export(Source(frames), first, privacy: Clean());
+        var two = await Export(Source(frames), second, privacy: Clean());
 
         Assert.Equal(Files(first), Files(second));
         Assert.Equal(4, one.Changed.Count);
         Assert.Equal(4, two.Changed.Count);
 
         //Again into the same folder: nothing is written.
-        var again = await GuideExport.ExportAsync(Source(frames), first, privacy: Clean());
+        var again = await Export(Source(frames), first, privacy: Clean());
 
         Assert.Empty(again.Changed);
         Assert.Empty(again.Removed);
@@ -149,13 +158,13 @@ public sealed class GuideExportTests : IDisposable
     {
         var frames = Frames();
         var output = Path.Combine(_folder, "out");
-        await GuideExport.ExportAsync(Source(frames), output, privacy: Clean());
+        await Export(Source(frames), output, privacy: Clean());
 
         //The re-shoot: export's frame (13) now looks different, nothing else.
         var reshot = frames.Select(s => new RecordedFrame(s.Path, s.Delay) { Index = s.Index }).ToList();
         reshot[13] = new RecordedFrame(WriteFrame(Path.Combine(_folder, "take"), 13, 250), FrameMs) { Index = 13 };
 
-        var result = await GuideExport.ExportAsync(Source(reshot), output, privacy: Clean());
+        var result = await Export(Source(reshot), output, privacy: Clean());
 
         Assert.Equal(["images/03-export.png"], result.Changed);
     }
@@ -168,7 +177,7 @@ public sealed class GuideExportTests : IDisposable
         File.WriteAllText(Path.Combine(output, "images", "07-old-step.png"), "old");
         File.WriteAllText(Path.Combine(output, "images", "logo.png"), "mine");
 
-        var result = await GuideExport.ExportAsync(Source(Frames()), output, privacy: Clean());
+        var result = await Export(Source(Frames()), output, privacy: Clean());
 
         Assert.Equal(["images/07-old-step.png"], result.Removed);
         Assert.True(File.Exists(Path.Combine(output, "images", "logo.png")));
@@ -199,7 +208,7 @@ public sealed class GuideExportTests : IDisposable
         Assert.Equal("Open the export dialog", replace.Steps.Single(s => s.StepId == "export").Heading);
 
         var output = Path.Combine(_folder, "out");
-        await GuideExport.ExportAsync(Source(Frames(), edits), output, privacy: Clean());
+        await Export(Source(Frames(), edits), output, privacy: Clean());
 
         Assert.Contains("\n## 3. Open the export dialog\n\nClick the “Export…” button\n", File.ReadAllText(Path.Combine(output, "guide.md")));
     }
@@ -238,7 +247,7 @@ public sealed class GuideExportTests : IDisposable
         var sources = frames.Select(s => new SourceSpan(s.Index * FrameMs, (s.Index + 1) * FrameMs)).ToList();
         var source = new GuideSource(Invoice(), Take(), frames, sources, ShotEdits.Empty);
 
-        var result = await GuideExport.ExportAsync(source, Path.Combine(_folder, "out"), privacy: Clean());
+        var result = await Export(source, Path.Combine(_folder, "out"), privacy: Clean());
         var export = result.Guide.Steps.Single(s => s.StepId == "export");
 
         Assert.Null(export.Image);
@@ -263,7 +272,7 @@ public sealed class GuideExportTests : IDisposable
         });
 
         var output = Path.Combine(_folder, "out");
-        var result = await GuideExport.ExportAsync(Source(Frames()), output, privacy: privacy);
+        var result = await Export(Source(Frames()), output, privacy: privacy);
 
         Assert.Equal(3, scanned.Count);
         Assert.All(scanned, path => Assert.False(File.Exists(path)));
@@ -277,7 +286,7 @@ public sealed class GuideExportTests : IDisposable
         Assert.Null(result.PrivacyWarning);
 
         //Redaction off: the key stays and the result warns.
-        var kept = await GuideExport.ExportAsync(Source(Frames()), Path.Combine(_folder, "kept"), privacy: privacy with { Redact = false });
+        var kept = await Export(Source(Frames()), Path.Combine(_folder, "kept"), privacy: privacy with { Redact = false });
 
         Assert.Empty(kept.Redacted);
         Assert.Contains("API key sk-…9f in images/02-customer.png", kept.PrivacyWarning);
@@ -287,14 +296,56 @@ public sealed class GuideExportTests : IDisposable
     [Fact]
     public async Task A_guide_that_was_not_scanned_warns()
     {
-        var result = await GuideExport.ExportAsync(Source(Frames()), Path.Combine(_folder, "out"), privacy: new GuidePrivacy(Scan: false));
+        var result = await Export(Source(Frames()), Path.Combine(_folder, "out"), privacy: new GuidePrivacy(Scan: false));
 
         Assert.Contains("not scanned", result.PrivacyWarning);
 
         var failing = new GuidePrivacy(Scanner: (_, _) => throw new InvalidOperationException("No OCR language is installed."));
-        var failed = await GuideExport.ExportAsync(Source(Frames()), Path.Combine(_folder, "failed"), privacy: failing);
+        var failed = await Export(Source(Frames()), Path.Combine(_folder, "failed"), privacy: failing);
 
         Assert.Contains("No OCR language is installed.", failed.PrivacyWarning);
+    }
+
+    [Fact]
+    public async Task A_take_with_failed_steps_gives_no_guide_unless_forced()
+    {
+        var output = Path.Combine(_folder, "refused");
+        var refused = await Assert.ThrowsAsync<FailedTakeException>(() => GuideExport.ExportAsync(Source(Frames()), output, privacy: Clean()));
+
+        Assert.Contains("No guide was written", refused.Message);
+        Assert.Contains("step \"refresh\" failed: Button #RefreshButton was not found.", refused.Message);
+        Assert.Contains("--allow-failed", refused.Message);
+        Assert.Equal(["step \"refresh\" failed: Button #RefreshButton was not found."], refused.Steps);
+        Assert.False(File.Exists(Path.Combine(output, "guide.md")));
+
+        //Forced: written, with a visible warning that names the step, and the marker publish looks for.
+        var forced = await GuideExport.ExportAsync(Source(Frames()), output, new GuideOptions(AllowFailed: true), Clean());
+        var markdown = File.ReadAllText(forced.Path);
+
+        Assert.Equal(["refresh"], forced.Guide.Failure!.StepIds);
+        Assert.Contains("> **Warning: this guide is incomplete.**", markdown);
+        Assert.Contains("> - " + Guide.Escape("step \"refresh\" failed: Button #RefreshButton was not found.") + "\n", markdown);
+        Assert.Contains("\n" + Guide.FailedTakeMarker + "refresh -->\n", markdown);
+        Assert.Equal(Guide.FailedTakeMarker, Glasstake.Publish.PublishPlanner.FailedTakeMarker);
+        Assert.Equal(["refresh"], Glasstake.Publish.PublishPlanner.FailedSteps(markdown));
+
+        //Exported twice: identical (the warning has no date either).
+        var again = await GuideExport.ExportAsync(Source(Frames()), output, new GuideOptions(AllowFailed: true), Clean());
+        Assert.Empty(again.Changed);
+    }
+
+    [Fact]
+    public void A_good_take_has_no_warning_and_no_marker()
+    {
+        var take = Take() with { Steps = Take().Steps.Select(s => s.StepId == "refresh" ? s with { Status = StepStatus.Done, Error = null, Drift = null } : s).ToList() };
+
+        Assert.False(take.Failed);
+        var guide = Guide.Plan(Invoice(), take, ShotEdits.Empty);
+        var markdown = Guide.ToMarkdown(guide);
+
+        Assert.Null(guide.Failure);
+        Assert.DoesNotContain("Warning", markdown);
+        Assert.Null(Glasstake.Publish.PublishPlanner.FailedSteps(markdown));
     }
 
     [Fact]

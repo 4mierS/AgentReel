@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using Glasstake.Direct;
+using Glasstake.Direct.Inspect;
 using Glasstake.Direct.Setup;
 using Glasstake.Direct.Visual;
 using Microsoft.Extensions.Logging;
@@ -26,22 +27,39 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
 {
     private readonly ShotListStore _store = new();
 
-    [McpServerTool(Name = "inspect_app", ReadOnly = true), Description("Lists the UI elements of a running Windows app (UI Automation): control type, name, automation id and position, one line each, grouped by window. Use it to draft shot list steps: prefer elements with an #automationId, else a unique name + control type. Open dialogs first (or add them later) – only windows that are open now are listed.")]
-    public string InspectApp(
-        [Description("Part of the app's window title, like \"Invoices\". Either this or processId.")] string? windowTitle = null,
+    [McpServerTool(Name = "inspect_app", ReadOnly = true), Description("Lists the UI elements of a Windows app exactly as Glasstake's shot list matcher sees them (UI Automation, same windows and providers as a run): control type, \"name\", #automationId, .class and [x,y w×h] in its window, indented by tree depth, each with → the locator to write in a shot list step and ! notes (duplicated or empty names/ids, positional ids, a locator that would pick another element, disabled, offscreen). Grouped by window; locators of dialogs name their window. Attach to a running app (windowTitle or processId) or launch one (path). click opens menus or dialogs first, like \"View>Word wrap\" – only windows open at the end are listed. The same report as the CLI's glasstake inspect.")]
+    public async Task<string> InspectApp(
+        [Description("Part of the app's window title, like \"Invoices\", or its process name. Either this, processId or path.")] string? windowTitle = null,
         [Description("Process id of the app.")] int? processId = null,
-        [Description("At most this many lines.")] int maxLines = 300)
+        [Description("An app to launch instead (full path of the exe); it stays open afterwards so you can draft against it.")] string? path = null,
+        [Description("Command line of the launched app.")] string? arguments = null,
+        [Description("Click paths played first, in order, like [\"File>Export…\"] or [\"Tools>Options…\"]: segments are element names (menu items first), \"#Id\" an automation id.")] string[]? click = null,
+        [Description("Show only this many levels below each window.")] int? depth = null,
+        [Description("Answer as JSON (all fields, full ancestor paths) instead of text.")] bool json = false,
+        [Description("At most this many element lines (text only).")] int maxLines = 300,
+        CancellationToken cancellationToken = default)
     {
-        var id = processId ?? (string.IsNullOrWhiteSpace(windowTitle) ? throw new McpException("Give windowTitle or processId.") : Uia.FindProcessByTitle(windowTitle))
-            ?? throw new McpException($"No window titled \"{windowTitle}\" is open.");
+        string? attach = processId?.ToString(CultureInfo.InvariantCulture) ?? (string.IsNullOrWhiteSpace(windowTitle) ? null : windowTitle);
 
-        var uia = new Uia(id);
-        var elements = uia.Elements();
+        if ((attach == null) == string.IsNullOrWhiteSpace(path))
+            throw new McpException("Give windowTitle or processId of a running app, or the path of an app to launch.");
 
-        if (elements.Count == 0)
-            throw new McpException($"Process {id} has no windows with UI Automation elements.");
+        if (depth is < 0)
+            throw new McpException("depth must be 0 or more.");
 
-        return $"Process {id}, {elements.Count} elements:\n" + ShotAuthor.Describe(elements, Math.Clamp(maxLines, 20, 2000));
+        InspectReport report;
+
+        try
+        {
+            report = await AppInspector.RunAsync(new InspectRequest(path, arguments, attach, click, depth), keepOpen: true, cancellationToken);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or TimeoutException)
+        {
+            throw new McpException(ex.Message);
+        }
+
+        logger.LogInformation("Inspected process {Id}: {Count} elements", report.ProcessId, report.Total);
+        return json ? InspectFormat.ToJson(report) : InspectFormat.ToText(report, Math.Clamp(maxLines, 20, 4000));
     }
 
     [McpServerTool(Name = "save_shot_list"), Description("Saves a shot list: a walkthrough of a Windows app as steps on UI elements, so it can be played, filmed and re-shot when the app changes. JSON shape: {\"name\":\"export-pdf\",\"description\":\"…\",\"app\":{\"path\":\"C:\\\\…\\\\App.exe\",\"arguments\":\"\",\"windowTitle\":\"Invoices\"},\"steps\":[{\"id\":\"open\",\"action\":\"launch\"},{\"id\":\"export\",\"action\":\"click\",\"target\":{\"automationId\":\"ExportButton\",\"controlType\":\"Button\"},\"caption\":\"Click Export…\",\"expect\":{\"windowTitle\":\"Export\"}},{\"id\":\"format\",\"action\":\"select\",\"target\":{\"automationId\":\"FormatBox\"},\"text\":\"PDF\"},{\"id\":\"name\",\"action\":\"type\",\"target\":{\"name\":\"File name\",\"controlType\":\"Edit\"},\"text\":\"invoice\"},{\"id\":\"save\",\"action\":\"click\",\"target\":{\"name\":\"Save\",\"controlType\":\"Button\",\"window\":\"Export\"}}]}. Actions: launch, click, doubleClick, type, keys (\"Ctrl+S\"), select, waitFor, scroll, pause (ms), close. Step ids must be unique and stay the same when you reword a step: video edits are anchored to them. Without a launch step, app.windowTitle names the running window to attach to. Optional \"setup\" brings the app into a known state before step 1 and is not filmed: {\"commands\":[{\"delete\":\"%APPDATA%\\\\Invoices\"},{\"run\":\"cmd.exe\",\"arguments\":\"/c seed.cmd\",\"timeoutMs\":60000}],\"steps\":[{\"id\":\"sign-in-user\",\"action\":\"type\",\"target\":{\"automationId\":\"UserBox\"},\"text\":\"${env:APP_TEST_USER}\"},{\"id\":\"sign-in-password\",\"action\":\"type\",\"target\":{\"automationId\":\"PasswordBox\"},\"text\":\"${env:APP_TEST_PASSWORD}\"}]} – commands run before the app starts (relative paths from the shot list folder), setup steps after it started. Secrets only as ${env:NAME} references, never the value; they are masked in results. Optional \"window\":{\"width\":1280,\"height\":800} is the client size the app window gets before step 1; a baseline run records it by itself. Saving keeps the baseline of steps whose target did not change; then run_shot_list with baseline=true.")]
@@ -122,16 +140,22 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
     {
         var list = Load(name);
         var (relative, runFolder) = _store.NewRunFolder(list.Name);
-        var cropFolder = baseline ? _store.ResetBaseline(list.Name) : runFolder;
+        //A baseline is recorded next to the current one first, which stays when this run records nothing.
+        var cropFolder = baseline ? BaselineCoverage.NewFolder(_store.FolderOf(list.Name)) : runFolder;
 
         //A baseline also keeps one frame of the window per step (baseline/steps/), for check_drift's visual compare.
         var player = new ShotPlayer(new ShotRunOptions { StepDelayMs = Math.Clamp(stepDelayMs, 0, 5000), CropFolder = cropFolder, CloseAppAtEnd = !keepAppOpen, ShotListFolder = baseline ? null : _store.FolderOf(list.Name), StepFramesFolder = baseline ? cropFolder : null, FitWindow = fitWindow });
         var run = await player.RunAsync(list, token: cancellationToken);
 
-        if (baseline)
+        var coverage = baseline ? BaselineCoverage.Of(list, run) : null;
+
+        if (coverage != null)
         {
-            var updated = ShotAuthor.WithBaseline(list, run, ShotListStore.BaselineFolder);
-            _store.Save(updated);
+            BaselineCoverage.Finish(_store.FolderOf(list.Name), cropFolder, keep: !coverage.None);
+
+            if (!coverage.None)
+                _store.Save(ShotAuthor.WithBaseline(list, run, ShotListStore.BaselineFolder));
+
             Directory.Delete(runFolder, true);
         }
         else
@@ -144,8 +168,8 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         var text = new StringBuilder();
         text.Append(CultureInfo.InvariantCulture, $"\"{list.Name}\": {(run.Succeeded ? "all steps played" : "stopped at a failed step")} in {run.DurationMs / 1000.0:0.0} s.");
 
-        if (baseline)
-            text.Append(run.Succeeded ? " Baseline saved; check_drift compares new builds with it." : " Baseline saved for the steps that played; fix the failed step and run again.");
+        if (coverage != null)
+            text.Append(' ').Append(coverage.Describe()).Append(coverage.None ? "" : " check_drift compares new builds with it.");
         else
             text.Append(CultureInfo.InvariantCulture, $" Crops in {Path.Combine(_store.FolderOf(list.Name), relative)}.");
 

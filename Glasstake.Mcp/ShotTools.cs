@@ -22,7 +22,7 @@ public sealed class ShotTools(RecordingSession session, ILogger<ShotTools> logge
 {
     private readonly ShotListStore _store = new();
 
-    [McpServerTool(Name = "film_shot_list"), Description("Plays a saved shot list and records it: a how-to video of the app. Films the area of the app's main window (dialogs that open over it are included); the app is moved off the primary monitor first when there is a second one, and kept on top while filming, so no other window shows. The recording knows when each step plays and where its element is (shots.json), so edits can be anchored to steps: add_caption and add_highlight take a stepId. Returns the recording id and the step times. Run run_shot_list with baseline=true first, so drift can be reported later.")]
+    [McpServerTool(Name = "film_shot_list"), Description("Plays a saved shot list and records it: a how-to video of the app. Films the area of the app's main window (dialogs that open over it are included); the app is moved off the primary monitor first when there is a second one, and kept on top while filming, so no other window shows. The recording knows when each step plays and where its element is (shots.json), so edits can be anchored to steps: add_caption and add_highlight take a stepId. Returns the recording id and the step times. Run run_shot_list with baseline=true first, so drift can be reported later. Filming stops at the first step that fails (nothing more is clicked in the app): the result is then an error naming the step, and the take is kept but marked failed.")]
     public async Task<string> FilmShotList(
         [Description("Shot list name.")] string name,
         [Description("Pause after each step in milliseconds, so the viewer can follow.")] int stepDelayMs = 700,
@@ -32,6 +32,16 @@ public sealed class ShotTools(RecordingSession session, ILogger<ShotTools> logge
     {
         var list = Load(name);
         var film = await FilmAsync(list, Options(stepDelayMs, framerate, preferSecondaryMonitor) with { ShotListFolder = _store.FolderOf(list.Name) }, cancellationToken);
+
+        //Stopped at a failed step: the take is kept for a look, but it is no video (an error, so nobody builds on it).
+        if (film.Take.Failed)
+        {
+            var failed = new StringBuilder();
+            failed.Append(film.Take.Failure ?? FailedTakeException.Describe("Filming failed", film.Take));
+            failed.Append($" The take '{film.Recording.Id}' is kept, marked failed: export_guide, reshoot and publish do not use it. Fix the step (check_drift or inspect_app shows what the app has now, save_shot_list) and film again.");
+            AppendSteps(failed, film.Take);
+            throw new McpException(failed.ToString());
+        }
 
         var text = new StringBuilder();
         text.Append(CultureInfo.InvariantCulture, $"Filmed \"{list.Name}\" as recording '{film.Recording.Id}': {film.Recording.Frames.Count} frames, {film.Recording.Duration / 1000.0:0.0} s, {film.Recording.Width}x{film.Recording.Height}.");
@@ -43,7 +53,7 @@ public sealed class ShotTools(RecordingSession session, ILogger<ShotTools> logge
         return text.ToString();
     }
 
-    [McpServerTool(Name = "reshoot"), Description("Films a shot list again on the current build of the app and carries its step-anchored edits (captions, highlights, cuts, redactions made with stepId) over to the new take: each lands on its step even if steps take longer, highlights that follow an element move with it, edits on steps that are gone are dropped and reported. Steps that do not play anymore are cut out. The result is a new version with a pending review: Studio opens it for the user to approve (get_review for the answer). Returns the summary the user sees.")]
+    [McpServerTool(Name = "reshoot"), Description("Films a shot list again on the current build of the app and carries its step-anchored edits (captions, highlights, cuts, redactions made with stepId) over to the new take: each lands on its step even if steps take longer, highlights that follow an element move with it, edits on steps that are gone are dropped and reported. If a step fails, filming stops there (nothing more is clicked), no version is made and the result is an error naming the step: fix the shot list (check_drift) first. The result is a new version with a pending review: Studio opens it for the user to approve (get_review for the answer). Returns the summary the user sees.")]
     public async Task<string> Reshoot(
         McpServer server,
         [Description("Shot list name.")] string name,

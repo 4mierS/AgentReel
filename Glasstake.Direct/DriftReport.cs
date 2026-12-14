@@ -163,6 +163,9 @@ public sealed record DriftReport(string ShotList, DateTime Created, IReadOnlyLis
         if (result.Match is MatchKind.AutomationIdOnly)
             notes.Add("same id, different control");
 
+        if (result.Match is MatchKind.MenuItemId)
+            notes.Add("found only by its menu position id, the name differs: possibly another menu item");
+
         return notes.Count == 0 ? "Unchanged." : string.Join("; ", notes) + ".";
     }
 
