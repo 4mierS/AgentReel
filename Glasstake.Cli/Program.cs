@@ -587,7 +587,7 @@ public static class Program
     private static void Print(ShotRun run)
     {
         foreach (var step in run.Steps)
-            Console.WriteLine($"  {step.StepId} ({step.Action}): {step.Status}{(step.Match == null ? "" : $" via {step.Match}")}{(step.Error == null ? "" : " – " + step.Error)}");
+            Console.WriteLine($"  {step.StepId} ({step.Action}): {step.Status}{(step.Match == null ? "" : $" via {step.Match}")}{(step.Via == null ? "" : $", clicked by {step.Via}")}{(step.Error == null ? "" : " – " + step.Error)}");
 
         if (run.Warning != null)
             Console.WriteLine("Warning: " + run.Warning);

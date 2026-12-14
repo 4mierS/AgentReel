@@ -263,7 +263,7 @@ public sealed class Uia
     private static List<LiveElement> WithoutStrayCopies(List<LiveElement> list)
     {
         var windows = new Dictionary<AutomationElement, Box>(ReferenceEqualityComparer.Instance);
-        var popups = new List<Box>();
+        var popups = new List<OpenPopup>();
 
         foreach (var top in list.Select(s => s.TopWindow).Distinct(ReferenceEqualityComparer.Instance).Cast<AutomationElement>())
         {
@@ -272,8 +272,17 @@ public sealed class Uia
                 var box = ScreenBox(top.Current.BoundingRectangle);
                 windows[top] = box;
 
-                if (IsPopupMenu(top) && !box.IsEmpty)
-                    popups.Add(box);
+                if (IsPopupMenu(top))
+                {
+                    //The Win32 boxes of the popup window: Qt's popup element can report another box than its window
+                    //(docs/dogfood.md F54, P27), so its items are told by the window they are shown in.
+                    var hwnd = new IntPtr(top.Current.NativeWindowHandle);
+                    var window = hwnd == IntPtr.Zero ? default : Native.WindowBox(hwnd);
+                    var client = hwnd == IntPtr.Zero ? default : Native.ClientBox(hwnd);
+
+                    if (!window.IsEmpty || !box.IsEmpty)
+                        popups.Add(new OpenPopup(window.IsEmpty ? box : window, client, box));
+                }
             }
             catch (ElementNotAvailableException)
             {
@@ -293,7 +302,35 @@ public sealed class Uia
         }).ToList();
 
         var stray = PopupItems.StrayCopies(walked, popups);
+        LogKeptCopies(PopupItems.KeptCopies(walked, popups));
         return stray.Count == 0 ? list : list.Where((_, i) => !stray.Contains(i)).ToList();
+    }
+
+    private static readonly HashSet<string> LoggedCopies = [];
+
+    /// <summary>
+    /// Copies of popup items that look stray but are kept go to stderr once each, with the boxes they were judged by
+    /// (docs/dogfood.md P27): stdout is the MCP server's protocol, stderr lands in the client's and the CLI's log.
+    /// </summary>
+    private static void LogKeptCopies(IReadOnlyList<string> kept)
+    {
+        foreach (var line in kept)
+        {
+            lock (LoggedCopies)
+            {
+                if (LoggedCopies.Count > 200 || !LoggedCopies.Add(line))
+                    continue;
+            }
+
+            try
+            {
+                Console.Error.WriteLine("glasstake: " + line);
+            }
+            catch (IOException)
+            {
+                //No stderr.
+            }
+        }
     }
 
     private static Box ScreenBox(Rect rect) =>
@@ -429,7 +466,11 @@ public sealed class Uia
 
     #region Actions
 
-    public void Click(LiveElement live)
+    /// <summary>
+    /// Clicks the element: by a UIA pattern where it has one, else by the guarded mouse click.
+    /// </summary>
+    /// <returns>How it was clicked (<see cref="ClickWays"/>), for the step result's <c>via</c>.</returns>
+    public string Click(LiveElement live)
     {
         var element = live.Element;
 
@@ -437,7 +478,7 @@ public sealed class Uia
         if (live.ScreenBox != null)
         {
             ClickWithMouse(live, 1);
-            return;
+            return ClickWays.Picture;
         }
 
         //WinForms answers Invoke only after the click handler returns, so a button that opens a modal dialog blocks
@@ -448,27 +489,35 @@ public sealed class Uia
             var hwnd = new IntPtr(element.Current.NativeWindowHandle);
 
             if (hwnd != IntPtr.Zero && (element.Current.ClassName ?? "").Contains("BUTTON", StringComparison.OrdinalIgnoreCase))
+            {
                 Native.PostClick(hwnd);
-            else
-                ClickWithMouse(live, 1);
+                return ClickWays.PostedClick;
+            }
 
-            return;
+            ClickWithMouse(live, 1);
+            return ClickWays.Mouse;
         }
 
         //Some providers refuse a pattern they list ("Operation cannot be performed"): Notepad++'s menu bar items
         //refuse Expand. A real click on the element does what a user does (guarded: only onto this app's window).
         var menu = MenuStateBefore(live);
+        var content = ContentBefore(live);
 
         try
         {
-            if (ClickByPattern(element, out var invoked))
+            if (ClickByPattern(element) is { } way)
             {
                 //A leaf of an open popup menu can report Invoke done and do nothing (Qt, KeePassXC's New Entry…,
                 //docs/dogfood.md F36): the popup stays open. Then a real click on the item does what a user does.
-                if (invoked && menu != null && !MenuActionHappened(menu.Value))
-                    ClickWithMouseIfThere(live);
+                if (way == ClickWays.Invoke && menu != null && !MenuActionHappened(menu.Value))
+                    return ClickWithMouseIfThere(live) ? ClickWays.ThenMouse(way, "the menu stayed open") : way;
 
-                return;
+                //A list item selected by its pattern changes nothing when the list's owner waits for the list's own
+                //notification (Win32 LBN_SELCHANGE, Notepad++ Preferences, docs/dogfood.md F45): a real click sends it.
+                if (content != null && ItemClicks.NeedsCheck(live.Info.ControlType, way, content.Value.WasSelected) && !ContentChangedAfter(live, content.Value.Entries))
+                    return ClickWithMouseIfThere(live) ? ClickWays.ThenMouse(way, "nothing in the window changed") : way;
+
+                return way;
             }
         }
         catch (InvalidOperationException ex) when (ex is not ElementNotEnabledException)
@@ -477,6 +526,92 @@ public sealed class Uia
         }
 
         ClickWithMouse(live, 1);
+        return ClickWays.Mouse;
+    }
+
+    /// <summary>
+    /// For an item whose pattern click is checked (<see cref="ItemClicks.NeedsCheck"/>): whether it was selected, and
+    /// the content of its window before the click; null for other elements.
+    /// </summary>
+    private (bool WasSelected, List<string> Entries)? ContentBefore(LiveElement live)
+    {
+        try
+        {
+            if (!ItemClicks.NeedsCheck(live.Info.ControlType, ClickWays.Select, false))
+                return null;
+
+            var selected = live.Element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var selection) && ((SelectionItemPattern)selection).Current.IsSelected;
+            return (selected, selected ? [] : ContentOf(live.TopWindow));
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Waits up to <see cref="ItemClicks.WaitMs"/> for the window's content to change.
+    /// </summary>
+    private static bool ContentChangedAfter(LiveElement live, List<string> before)
+    {
+        var watch = Stopwatch.StartNew();
+
+        while (true)
+        {
+            Thread.Sleep(100);
+
+            List<string> now;
+
+            try
+            {
+                now = ContentOf(live.TopWindow);
+            }
+            catch (ElementNotAvailableException)
+            {
+                //The window closed: something happened.
+                return true;
+            }
+
+            if (ItemClicks.ContentChanged(before, now))
+                return true;
+
+            if (watch.ElapsedMilliseconds >= ItemClicks.WaitMs)
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// What a window shows, for <see cref="ItemClicks.ContentChanged"/>: its visible Win32 child windows (a dialog's
+    /// pages are child dialogs that are shown and hidden) and its UIA elements with name, enabled and offscreen state.
+    /// </summary>
+    private static List<string> ContentOf(AutomationElement window)
+    {
+        var entries = new List<string>();
+        var hwnd = new IntPtr(window.Current.NativeWindowHandle);
+
+        if (hwnd != IntPtr.Zero)
+            entries.AddRange(Native.VisibleChildren(hwnd).Select(s => "hwnd|" + s.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+        var cache = new CacheRequest { TreeScope = TreeScope.Element | TreeScope.Descendants, AutomationElementMode = AutomationElementMode.None };
+        cache.Add(AutomationElement.NameProperty);
+        cache.Add(AutomationElement.AutomationIdProperty);
+        cache.Add(AutomationElement.ControlTypeProperty);
+        cache.Add(AutomationElement.IsEnabledProperty);
+        cache.Add(AutomationElement.IsOffscreenProperty);
+
+        using (cache.Activate())
+        {
+            foreach (AutomationElement element in window.FindAll(TreeScope.Descendants, Automation.ControlViewCondition))
+            {
+                if (entries.Count > 5000)
+                    break;
+
+                var current = element.Cached;
+                entries.Add(ItemClicks.Entry(TypeName(current.ControlType), current.Name, current.AutomationId, current.IsEnabled, current.IsOffscreen));
+            }
+        }
+
+        return entries;
     }
 
     /// <summary>
@@ -530,76 +665,73 @@ public sealed class Uia
     }
 
     /// <summary>
-    /// The guarded mouse click on a menu item that may have gone meanwhile (the menu closed late): then nothing is left
-    /// to click.
+    /// The guarded mouse click on an item that may have gone meanwhile (the menu closed late): then nothing is left to
+    /// click.
     /// </summary>
-    private void ClickWithMouseIfThere(LiveElement live)
+    /// <returns>False when nothing was left to click.</returns>
+    private bool ClickWithMouseIfThere(LiveElement live)
     {
         try
         {
             if (live.Element.Current.IsOffscreen)
-                return;
+                return false;
 
             ClickWithMouse(live, 1);
+            return true;
         }
         catch (ElementNotAvailableException)
         {
             //The menu closed after all.
+            return false;
         }
     }
 
     /// <summary>
-    /// Clicks through the element's first fitting pattern; false when it has none.
+    /// Clicks through the element's first fitting pattern; returns the pattern's <see cref="ClickWays"/> name, or null
+    /// when it has none.
     /// </summary>
-    private static bool ClickByPattern(AutomationElement element, out bool invoked)
+    private static string? ClickByPattern(AutomationElement element)
     {
-        invoked = false;
-
         //A menu item with a submenu opens it by Expand. Qt's menu bar items list Invoke as well, which runs the item's
         //action and leaves its menu closed (KeePassXC, docs/dogfood.md F27), so for menu items Expand comes first.
         if (OpensSubmenu(element) is { } submenu)
-        {
-            if (submenu.Current.ExpandCollapseState == ExpandCollapseState.Expanded)
-                Call(submenu.Collapse);
-            else
-                Call(submenu.Expand);
-
-            return true;
-        }
+            return ExpandOrCollapse(submenu);
 
         if (element.TryGetCurrentPattern(InvokePattern.Pattern, out var invoke))
         {
             Call(((InvokePattern)invoke).Invoke);
-            invoked = true;
-            return true;
+            return ClickWays.Invoke;
         }
 
         //Menu items with a submenu, combo boxes, tree nodes: a click opens them.
         if (element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var expand))
-        {
-            var pattern = (ExpandCollapsePattern)expand;
-
-            if (pattern.Current.ExpandCollapseState == ExpandCollapseState.Expanded)
-                Call(pattern.Collapse);
-            else
-                Call(pattern.Expand);
-
-            return true;
-        }
+            return ExpandOrCollapse((ExpandCollapsePattern)expand);
 
         if (element.TryGetCurrentPattern(TogglePattern.Pattern, out var toggle))
         {
             Call(((TogglePattern)toggle).Toggle);
-            return true;
+            return ClickWays.Toggle;
         }
 
         if (element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var select))
         {
             ((SelectionItemPattern)select).Select();
-            return true;
+            return ClickWays.Select;
         }
 
-        return false;
+        return null;
+    }
+
+    private static string ExpandOrCollapse(ExpandCollapsePattern pattern)
+    {
+        if (pattern.Current.ExpandCollapseState == ExpandCollapseState.Expanded)
+        {
+            Call(pattern.Collapse);
+            return ClickWays.Collapse;
+        }
+
+        Call(pattern.Expand);
+        return ClickWays.Expand;
     }
 
     /// <summary>
@@ -1034,6 +1166,70 @@ internal static partial class Native
         var hwnd = GetAncestor(WindowFromPoint(new Point { X = x, Y = y }), GaRoot);
         GetWindowThreadProcessId(hwnd, out var id);
         return (int)id;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect32
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(IntPtr hwnd, out Rect32 rect);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetClientRect(IntPtr hwnd, out Rect32 rect);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ClientToScreen(IntPtr hwnd, ref Point point);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool EnumChildWindows(IntPtr parent, delegate* unmanaged<IntPtr, IntPtr, int> callback, IntPtr state);
+
+    /// <summary>
+    /// The window's box on screen (Win32, with any frame and system shadow area the window has); empty when unknown.
+    /// </summary>
+    public static Box WindowBox(IntPtr hwnd) =>
+        GetWindowRect(hwnd, out var rect) ? new Box(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top) : default;
+
+    /// <summary>
+    /// The window's client area on screen; empty when unknown.
+    /// </summary>
+    public static Box ClientBox(IntPtr hwnd)
+    {
+        var corner = new Point();
+
+        if (!GetClientRect(hwnd, out var rect) || !ClientToScreen(hwnd, ref corner))
+            return default;
+
+        return new Box(corner.X, corner.Y, rect.Right - rect.Left, rect.Bottom - rect.Top);
+    }
+
+    /// <summary>
+    /// The visible descendant windows of a window (child controls, a dialog's pages).
+    /// </summary>
+    public static unsafe List<IntPtr> VisibleChildren(IntPtr hwnd)
+    {
+        var all = new List<IntPtr>();
+        var handle = GCHandle.Alloc(all);
+
+        try
+        {
+            EnumChildWindows(hwnd, &OnWindow, GCHandle.ToIntPtr(handle));
+        }
+        finally
+        {
+            handle.Free();
+        }
+
+        return all.Where(IsWindowVisible).ToList();
     }
 
     public static IntPtr Foreground() => GetForegroundWindow();
