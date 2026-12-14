@@ -42,4 +42,12 @@ else {
   if ($LASTEXITCODE -ne 0) { throw "7-Zip could not unpack $file ($LASTEXITCODE)" }
 }
 
+# A zip with one top folder (KeePassXC-2.7.9-Win64\…): its content goes straight into the app folder, so the exe has
+# the same path for the old and the new release.
+$top = @(Get-ChildItem $Destination -Force)
+if ($top.Count -eq 1 -and $top[0].PSIsContainer) {
+  Get-ChildItem $top[0].FullName -Force | Move-Item -Destination $Destination
+  Remove-Item $top[0].FullName -Recurse -Force
+}
+
 Get-ChildItem $Destination | Format-Table Name, Length -AutoSize | Out-String | Write-Host

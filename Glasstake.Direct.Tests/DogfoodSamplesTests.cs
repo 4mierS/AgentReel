@@ -10,7 +10,7 @@ namespace Glasstake.Direct.Tests;
 /// </summary>
 public class DogfoodSamplesTests
 {
-    public static TheoryData<string> Apps => new() { "notepadpp", "7zip" };
+    public static TheoryData<string> Apps => new() { "notepadpp", "7zip", "keepassxc" };
 
     [Theory]
     [MemberData(nameof(Apps))]

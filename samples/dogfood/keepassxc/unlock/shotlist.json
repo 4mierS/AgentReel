@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "kpxc-unlock",
+  "description": "KeePassXC (Qt): unlock a database with its password (a password field typed from an environment variable, a Qt button, the entry list). D3 dogfooding; the database is a throwaway one made by the setup.",
+  "app": { "path": "KeePassXC.exe", "arguments": "dogfood.kdbx", "windowTitle": "KeePassXC" },
+  "setup": {
+    "commands": [
+      { "id": "reset", "run": "powershell.exe", "arguments": "-NoProfile -ExecutionPolicy Bypass -File ..\\reset.ps1" }
+    ]
+  },
+  "steps": [
+    { "id": "open", "action": "launch" },
+    { "id": "password", "action": "type", "target": { "name": "Password", "controlType": "Edit" }, "text": "${env:KPXC_PASSWORD}", "caption": "Type the database password" },
+    { "id": "unlock", "action": "click", "target": { "name": "Unlock", "controlType": "Button" }, "caption": "Click Unlock" },
+    { "id": "unlocked", "action": "waitFor", "target": { "name": "Example mail" }, "ms": 10000, "caption": "The database is open: its entries are listed" }
+  ]
+}

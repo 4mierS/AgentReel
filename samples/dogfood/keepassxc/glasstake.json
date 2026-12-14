@@ -1,0 +1,12 @@
+{
+  // D3 dogfooding (.github/workflows/dogfood.yml): KeePassXC, a Qt app (portable zip from its GitHub releases,
+  // downloaded and checksum-pinned by the workflow, never committed). The workflow passes the exe and the throwaway
+  // database with --app/--args; reset.ps1 makes the database in every shot list's setup.
+  "version": 1,
+  "app": { "path": "KeePassXC.exe", "arguments": "dogfood.kdbx" },
+  "videos": [
+    { "id": "kpxc-unlock", "title": "Unlock a database", "shotList": "unlock", "appVersion": "2.7.9" },
+    { "id": "kpxc-new-entry", "title": "Add an entry", "shotList": "new-entry", "appVersion": "2.7.9" },
+    { "id": "kpxc-generator", "title": "Generate a password", "shotList": "generator", "appVersion": "2.7.9" }
+  ]
+}
