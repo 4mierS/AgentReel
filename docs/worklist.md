@@ -90,6 +90,17 @@ Source: `docs/dogfood.md` "Run 3" (F31–F40, P17–P23) and `docs/progress/D4.m
 
 D5, the fourth dogfood run: merged #39 (run 49411682372). Follow-ups P25–P28 in `docs/dogfood.md`.
 
+## Wave 8 (running): dogfood run 4 follow-ups
+
+Source: `docs/dogfood.md` "Run 4" (F41–F57, P25–P28) and `docs/progress/D5.md`.
+
+| Id | Task | Owns | Status |
+|---|---|---|---|
+| M3 | Player: P25 Win32 list items that drive a dialog page (Notepad++ Preferences "Dark Mode", F45): after selecting a ListItem by pattern, verify something happened (window content/new child) and otherwise fall back to the guarded mouse click (M2's rule); report the pattern used in the step result. P27 stray Qt popup copies survive M2's rule (F54): log popup/twin/copy boxes, fix the origin (drop shadow) in `PopupItems.StrayCopies`. | `Glasstake.Direct/ShotPlayer.cs` (step code), `Glasstake.Direct/PopupItems.cs`, `Glasstake.Direct/Uia.cs` | open |
+| I5 | Inspect: P26 `AppInspector` starts the app the way the player does (ShellToken first; F50: all dumps fell back to the basic-user token), find out why and print the reason; P28 optional mask suggestion for generated values in non-text elements (KeePassXC generated password next to the entropy, F49). | `Glasstake.Direct/Inspect/`, `Glasstake.Direct/Launch/` (only if the reason is there) | open |
+
+After wave 8: D6, the fifth dogfood run (Notepad++ dark mode, KeePassXC new entry with D5's fixed field names, Qt popups, inspect launch), one run only.
+
 ## Later
 
 Text guide in German with translated captions; one Glasstake link that always serves the newest take; upload adapters (YouTube, help centers); Git LFS for large videos; a hosted Glasstake runner; FCPXML export for real editing in other editors.
