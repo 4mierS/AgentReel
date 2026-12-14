@@ -19,6 +19,8 @@
   ],
   "masks": [
     { "element": { "name": "Invoices 2026", "controlType": "DataItem" }, "step": "ok", "name": "new folder row (its times are now)" },
-    { "element": { "name": "Invoices 2026", "controlType": "DataItem" }, "step": "created", "name": "new folder row (its times are now)" }
+    { "element": { "name": "Invoices 2026", "controlType": "DataItem" }, "step": "created", "name": "new folder row (its times are now)" },
+    { "element": { "automationId": "StatusBar.Pane3", "controlType": "Edit" }, "step": "ok", "name": "status bar: time of the selected item" },
+    { "element": { "automationId": "StatusBar.Pane3", "controlType": "Edit" }, "step": "created", "name": "status bar: time of the selected item" }
   ]
 }

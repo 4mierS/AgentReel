@@ -143,4 +143,53 @@ workflow, same releases of Notepad++ and 7-Zip, plus a Qt app (P8). One run, no 
 
 ### Results
 
-To be filled from the run (one dispatch; see the PR).
+Run [49234231516](https://github.com/4mierS/AgentReel/actions/runs/49234231516) on `c2433e3` (one dispatch; jobs
+green by design, findings never fail a job). Build [49234224640](https://github.com/4mierS/AgentReel/actions/runs/49234224640)
+on the PR: green. Elevated (see F25). Exit codes: 0 fine, 1 error / no baseline, 2 needs a person.
+
+| App | Video | Baseline | Film | Guide | Check vs. same release | Check vs. new release (+ re-shoot) |
+|---|---|---|---|---|---|---|
+| 7-Zip 24.08 → 25.01 | create-folder | 0 (5/5 snapshots) | 0 (12 frames, 4.9 s) | 0 (6 shots) | changed: status bar (F20) | changed (same status bar); re-shot 6/6 edits, privacy clean, pending approval |
+| | options (grid lines) | 0 | 0 (11 frames) | 0 | **unchanged** (F15 fixed) | **changed, correct**: `grid` 420→450 px, `ok` +30 px; re-shot 6/6 edits, pending approval |
+| | benchmark (7zG.exe) | 0 (3/3) | 0 (16 frames) | 0 (5 shots) | **unchanged** | unchanged (but see F21) |
+| Notepad++ 8.6.9 → 8.7.9 | word-wrap, find, dark-mode | 2 (only the menu bar item) | 2, stopped at the menu item, no MP4 | 2, refused | broken (menu item missing) | broken, plus the new toolbar icons (F17) |
+| KeePassXC 2.7.9 → 2.7.10 | unlock | 1 (no baseline) | 2, stopped at `password` | 2, refused | broken | broken |
+| | new-entry | 1 (setup failed at `setup-password`) | 1, nothing filmed | 1 | broken | broken |
+| | generator | 2 (only `tools`) | 2, stopped at `generator` | 2, refused | broken | broken |
+
+In short: **7-Zip is now filmed and re-shot end to end**: all three videos, including a dialog in a helper process,
+two release halves, with no false positive left except one masked-element gap. Notepad++ is still blocked at the
+first popup menu item (now a player problem, not a reach problem, F23). KeePassXC's Qt tree is fully usable (F26), but
+the first locators, written without inspecting, missed (F26), and Qt popup menus are not reached (F27).
+
+Fail-safe behaviour (wave 5 F1) worked on every failing list: film stopped at the first failed step, nothing more was
+clicked, no MP4; guide refused the failed take; baseline said what it recorded ("Baseline saved for 1 of 5 steps",
+"No baseline recorded"). No program was left running after any job (F10 fixed: "Programs left running: None").
+
+#### Findings (Run 2)
+
+| # | App, step | Symptom | Cause | Severity | Status |
+|---|---|---|---|---|---|
+| F19 | 7-Zip 24.08/25.01, all three lists | Every step played; the benchmark dialog of 7zG.exe was found (`expect: Benchmark`), its Cancel clicked, and the helper closed. | U1 (process family, P9), the DataItem fix (F16), the folder reset (F15). | – | **Works.** |
+| F20 | 7-Zip, `create-folder`, steps `ok`/`created`, check vs. the same release | `looks-different` 13×9 px at 522,496 (score 30.9 %): the status bar. | 7-Zip shows the selected item's time in status bar pane 3; the new folder is selected and its time is "now". The row mask covered the list only. | wrong (false positive) | Shot list fixed after the run (element mask `#StatusBar.Pane3` on `ok`/`created`, id from the run's inspect dump). Not re-run. |
+| F21 | 7-Zip, `benchmark`, masks from inspect | 15 value controls masked, among them `#105` "7-Zip 24.08 (x64)" and the CPU/OS lines. 24.08 → 25.01 is "unchanged". | The scripted rule (text with a digit, unique id) also hides labels that change only between releases or machines. Masking the version hides a true change; the CPU/OS lines must stay masked (another runner, another CPU). | risk | Masks should be picked by a person from the inspect report (or by Claude with review), not by a pattern. Follow-up P16. |
+| F22 | 7-Zip 24.08 → 25.01, `options` | changed, re-shot, 6 of 6 edits carried over, privacy clean, guide rewritten, pending approval; `--app-version` shows "24.08 → 25.01". | – | – | **Correct**, as in D2's final run. |
+| F23 | Notepad++ 8.6.9/8.7.9, every list, step 2 (item in the opened menu) | `MenuItem "Word wrap" was not found.` after the menu bar item was clicked. But `glasstake inspect --click "View"` lists the open `#32768` popup with `MenuItem "Word wrap" #Item 44022`, and `inspect --click "Search>Find..."` and `"Settings>Preferences..."` open the dialogs. | Not reach (U1 works: inspect walks the same `Uia.Elements()`). The popup is closed or not open by the time the player looks. Something the player does around a step and inspect does not closes it, or the player's click does not open it (inspect waits 400 ms after its click; the player 300 ms plus a frame capture). | blocker | Open, P11. |
+| F24 | Notepad++, Win32 menu ids | `#Item 44022` (Word wrap), and inspect says "automation id looks like a position (not suggested)". | Command items carry the app's command id (U1 P5: only submenu items get positions). I2's `IsPositionalId` flags every `Item <n>`. | friction | P12 (small): tell command ids from positions (inspect could compare with U1's rule). |
+| F25 | F9, non-elevated runs | `runas /trustlevel:0x20000` on windows-latest (UAC on, user `runneradmin`): Administrators **deny-only**, but the token keeps the **High** mandatory label (`S-1-16-12288`). The probe therefore refused it and the run stayed elevated. Titles still say "[Administrator]". | A basic-user trust level drops the group, not the integrity level. A really non-elevated app needs a medium-integrity token: a second, non-admin account with an interactive logon, or a product launcher that starts the app with the shell's (explorer's) token. | friction | P13. Feasible only with a product change or a runner-level second user; documented. |
+| F26 | KeePassXC (Qt 5.15), UIA tree | Usable: 63–71 elements; every widget has an automation id from Qt's objectName path (`databaseOpenWidget.formContainer.….editPassword.passwordEdit`), buttons and actions have names, the toolbar is complete. The password field itself has **no name** (its parent Group is "Password field"), so `{ name: "Password", controlType: Edit }` failed. | Locator written without inspecting (as in D2 F16). | blocker (shot list) | Shot lists fixed after the run from the dump (automation id; the secret rule accepts it: the id contains "password"). Not re-run. |
+| F27 | KeePassXC, a click on a Qt menu bar item (`Tools`, `Entries`) | No popup in the walk afterwards (still 1 window, no MenuItems below the bar). `inspect --click "Tools>Password Generator"` only worked because a toolbar button has that name. | Qt's `QMenu` popup is not among `Uia.TopWindows` (or not opened by the pattern click). Not diagnosed: the dump only shows the app's windows. | blocker (Qt menus) | P14. Shot lists use the toolbar meanwhile. |
+| F28 | KeePassXC, main window | A message bar: "Warning: Failed to block screenshot capture on a top-level window." | KeePassXC excludes its windows from screen capture (display affinity). On the runner that failed, so frames had content; on a user's PC a video of it could be black. | risk | P15: detect excluded windows (black frames, `GetWindowDisplayAffinity`) and say so; KeePassXC can allow capture in its settings. |
+| F29 | KeePassXC, setup | `reset.ps1` made the throwaway database with `keepassxc-cli` from a pipe; the setup commands of every list passed (the unlock screen shows the new database). The scripts never print the password, and GitHub masks it in any case. | – | – | **Works.** |
+| F30 | timings | 7-Zip: baseline 3.7–6.9 s, film 4.9–6.7 s per list. Inspect: 1.2–2 s per dump; 5.6 s for KeePassXC's first start. | – | info | – |
+
+#### Proposed tasks (Run 2)
+
+| Id | Task | Why | Estimate |
+|---|---|---|---|
+| P11 | Find out why the player loses Notepad++'s popup menu between "click View" and "click Word wrap" while inspect does not (log the top-level windows at the failing find; compare with inspect's click; check the frame capture and the foreground handling between steps). | F23: the last Notepad++ blocker. | S–M |
+| P12 | Inspect: treat `Item <n>` as a position only where U1's rule does (submenu items), not for command items. | F24 | XS |
+| P13 | Non-elevated filming: launch the app with a medium-integrity token (e.g. the shell's) when Glasstake runs elevated, or document a second CI user. | F25 (F9) | M |
+| P14 | Qt popup menus: dump all top-level windows after a Qt menu click and add Qt's popup to `TopWindows`. | F27 | S |
+| P15 | Detect windows excluded from capture and fail the step with a clear message. | F28 | S |
+| P16 | Inspect suggests element masks: a list of changing-looking values the author confirms (MCP and CLI), instead of a script's pattern. | F21 | S |
