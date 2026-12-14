@@ -1,11 +1,12 @@
 {
   "version": 1,
   "name": "7zip-benchmark",
-  "description": "7-Zip File Manager: run the benchmark from Tools > Benchmark (a dialog whose numbers change all the time: the visual check's worst case). D2 dogfooding.",
+  "description": "7-Zip File Manager: run the benchmark from Tools > Benchmark (a dialog whose numbers change all the time: the visual check's worst case). D2/D3 dogfooding.",
   "app": { "path": "7zFM.exe", "arguments": "files", "windowTitle": "files" },
   "setup": {
     "commands": [
-      { "id": "clean-settings", "run": "reg.exe", "arguments": "delete HKCU\\Software\\7-Zip /f", "ignoreExitCode": true }
+      { "id": "clean-settings", "run": "reg.exe", "arguments": "delete HKCU\\Software\\7-Zip /f", "ignoreExitCode": true },
+      { "id": "reset-files", "run": "powershell.exe", "arguments": "-NoProfile -ExecutionPolicy Bypass -File ..\\reset-files.ps1" }
     ]
   },
   "steps": [
