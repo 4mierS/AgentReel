@@ -26,6 +26,8 @@ public static partial class Program
             Application.Run(BenchmarkForm.WithHelper());
         else if (args.Contains("--black"))
             Application.Run(new Form { Text = Title + " (black)", FormBorderStyle = FormBorderStyle.None, BackColor = Color.Black, ClientSize = new Size(480, 320), StartPosition = FormStartPosition.CenterScreen });
+        else if (args.Contains("--lists"))
+            Application.Run(new ListsForm());
         else if (args.Contains("--menus"))
             Application.Run(new MenusForm(args.Contains("--v2")));
         else

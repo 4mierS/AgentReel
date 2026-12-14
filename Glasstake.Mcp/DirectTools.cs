@@ -320,7 +320,7 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         text.Append(CultureInfo.InvariantCulture, $"{step.StepId} ({step.Action}): {step.Status.ToString().ToLowerInvariant()}, {step.StartMs}–{step.EndMs} ms");
 
         if (step.Element != null)
-            text.Append(CultureInfo.InvariantCulture, $", {step.Element.ControlType} \"{step.Element.Name}\"{(step.Element.AutomationId == null ? "" : " #" + step.Element.AutomationId)} via {step.Match}");
+            text.Append(CultureInfo.InvariantCulture, $", {step.Element.ControlType} \"{step.Element.Name}\"{(step.Element.AutomationId == null ? "" : " #" + step.Element.AutomationId)} via {step.Match}{(step.Via == null ? "" : $", clicked by {step.Via}")}");
 
         if (step.Drift != null)
             text.Append($", {step.Drift.ToString()!.ToLowerInvariant()}");

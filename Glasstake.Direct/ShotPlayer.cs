@@ -105,7 +105,9 @@ public enum StepStatus
 
 /// <param name="Element">The element the step worked on, as seen now.</param>
 /// <param name="Crop">File name of the crop, relative to the crop folder.</param>
-public sealed record StepResult(string StepId, ShotAction Action, StepStatus Status, long StartMs, long EndMs, Drift? Drift = null, MatchKind? Match = null, double? Score = null, ElementInfo? Element = null, string? Crop = null, string? Error = null);
+/// <param name="Via">How a click was done: the UIA pattern ("Invoke", "SelectionItem", …), "mouse", or a pattern
+/// followed by the mouse when the pattern changed nothing (<see cref="ClickWays"/>, docs/dogfood.md P25).</param>
+public sealed record StepResult(string StepId, ShotAction Action, StepStatus Status, long StartMs, long EndMs, Drift? Drift = null, MatchKind? Match = null, double? Score = null, ElementInfo? Element = null, string? Crop = null, string? Error = null, string? Via = null);
 
 /// <summary>
 /// One step's place in time: what a recording made during the run shows between these two points.
@@ -435,13 +437,16 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
                 crop = name;
         }
 
+        string? via = null;
+
         switch (step.Action)
         {
             case ShotAction.Click:
-                uia.Click(live);
+                via = uia.Click(live);
                 break;
             case ShotAction.DoubleClick:
                 uia.DoubleClick(live);
+                via = ClickWays.Mouse;
                 break;
             case ShotAction.Type:
                 if (secret && !setup && SecretRules.CannotType(live.Element.Current.IsPassword, $"{live.Info.ControlType} \"{live.Info.Name}\"") is { } refused)
@@ -462,7 +467,7 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
                 break;
         }
 
-        return new StepResult(step.Id, step.Action, StepStatus.Done, start, watch.ElapsedMilliseconds, drift, match.Kind, Math.Round(match.Score, 1), match.Element, crop);
+        return new StepResult(step.Id, step.Action, StepStatus.Done, start, watch.ElapsedMilliseconds, drift, match.Kind, Math.Round(match.Score, 1), match.Element, crop, Via: via);
     }
 
     /// <summary>
