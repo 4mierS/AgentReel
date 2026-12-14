@@ -1,0 +1,294 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Windows.Automation;
+
+namespace Glasstake.Direct.Inspect;
+
+/// <summary>
+/// What to inspect: an app to launch, or a running one to attach to; optionally a click path played first.
+/// </summary>
+/// <param name="Attach">A process id, a process name ("notepad++" or "notepad++.exe") or part of a window title.</param>
+/// <param name="Clicks">Click paths played in order before the walk, each like "View>Word wrap" (segments are element
+/// names; "#Id" names an automation id).</param>
+/// <param name="Depth">Levels below each window to show; null shows all.</param>
+public sealed record InspectRequest(string? App = null, string? Arguments = null, string? Attach = null, IReadOnlyList<string>? Clicks = null, int? Depth = null, int TimeoutMs = 20_000);
+
+/// <summary>
+/// Launches or attaches to an app, plays a click path and walks its UI Automation tree through <see cref="Uia"/>,
+/// the same code a shot list run uses to find elements, so the report shows exactly what the matcher sees.
+/// </summary>
+public sealed class AppInspector : IDisposable
+{
+    /// <summary>
+    /// How long one segment of a click path may take to appear (menus open, dialogs show up).
+    /// </summary>
+    private const int ClickTimeoutMs = 5000;
+
+    private readonly Process? _launched;
+
+    public Uia Uia { get; }
+
+    public int ProcessId => Uia.ProcessId;
+
+    /// <summary>
+    /// True when the inspector started the app itself.
+    /// </summary>
+    public bool Launched => _launched != null;
+
+    private AppInspector(Uia uia, Process? launched)
+    {
+        Uia = uia;
+        _launched = launched;
+    }
+
+    public static async Task<AppInspector> OpenAsync(InspectRequest request, CancellationToken token = default)
+    {
+        if (!string.IsNullOrWhiteSpace(request.Attach))
+            return new AppInspector(new Uia(FindProcess(request.Attach)), null);
+
+        if (string.IsNullOrWhiteSpace(request.App))
+            throw new ArgumentException("Give the app to launch or a running app to attach to.");
+
+        var path = Path.GetFullPath(request.App);
+
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"The app was not found: '{path}'.", path);
+
+        var process = Process.Start(new ProcessStartInfo(path, request.Arguments ?? "") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path) })
+            ?? throw new InvalidOperationException($"'{path}' did not start.");
+
+        var inspector = new AppInspector(new Uia(process.Id), process);
+
+        try
+        {
+            var watch = Stopwatch.StartNew();
+
+            while (inspector.Uia.TopWindows().Count == 0)
+            {
+                if (process.HasExited)
+                    throw new InvalidOperationException($"'{Path.GetFileName(path)}' exited during startup (code {process.ExitCode}). If it hands over to another process, start it and use --attach.");
+
+                if (watch.ElapsedMilliseconds > request.TimeoutMs)
+                    throw new TimeoutException($"'{Path.GetFileName(path)}' showed no window within {request.TimeoutMs / 1000} s.");
+
+                await Task.Delay(200, token);
+            }
+
+            try
+            {
+                process.WaitForInputIdle(5000);
+            }
+            catch (InvalidOperationException)
+            {
+                //No message loop; the window is enough.
+            }
+
+            await inspector.Uia.WaitForWebContentAsync(token);
+            return inspector;
+        }
+        catch
+        {
+            inspector.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// A process id, a process name with or without ".exe", or part of a window title, in that order.
+    /// </summary>
+    public static int FindProcess(string what)
+    {
+        what = what.Trim();
+
+        if (int.TryParse(what, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+        {
+            try
+            {
+                using var process = Process.GetProcessById(id);
+                return process.Id;
+            }
+            catch (ArgumentException)
+            {
+                throw new InvalidOperationException($"No process with id {id} is running.");
+            }
+        }
+
+        var name = what.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? what[..^4] : what;
+        var byName = Process.GetProcessesByName(name);
+
+        try
+        {
+            //The one with a window: apps with helper processes of the same name (browsers, Electron) have several.
+            var withWindow = byName.FirstOrDefault(f => new Uia(f.Id).TopWindows().Count > 0);
+
+            if (withWindow != null)
+                return withWindow.Id;
+        }
+        finally
+        {
+            foreach (var process in byName)
+                process.Dispose();
+        }
+
+        return Uia.FindProcessByTitle(what) ?? throw new InvalidOperationException($"No running process or window is called \"{what}\".");
+    }
+
+    /// <summary>
+    /// Clicks each segment of <paramref name="path"/> ("View>Word wrap") in turn, waiting for it to appear: menu items
+    /// first, then any element with that name; "#Id" names an automation id. Returns the segments clicked.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> ClickPathAsync(string path, CancellationToken token = default)
+    {
+        var segments = Inspector.ParsePath(path);
+
+        foreach (var segment in segments)
+        {
+            var live = await FindSegmentAsync(segment, token)
+                ?? throw new InvalidOperationException($"\"{segment}\" of the click path \"{path}\" was not found. Windows open now: {string.Join(", ", Uia.WindowTitles().Select(s => $"\"{s}\""))}.");
+
+            Uia.Click(live);
+            await Task.Delay(400, token);
+        }
+
+        return segments;
+    }
+
+    private async Task<LiveElement?> FindSegmentAsync(string segment, CancellationToken token)
+    {
+        var locators = Inspector.SegmentLocators(segment);
+        var watch = Stopwatch.StartNew();
+
+        while (true)
+        {
+            var elements = Uia.Elements();
+
+            foreach (var locator in locators)
+            {
+                if (LocatorMatcher.Best(locator, elements.Select(s => s.Info)) is { } match)
+                    return elements.First(f => ReferenceEquals(f.Info, match.Element));
+            }
+
+            if (watch.ElapsedMilliseconds >= ClickTimeoutMs)
+                return null;
+
+            await Task.Delay(150, token);
+        }
+    }
+
+    /// <summary>
+    /// Walks the app's windows now, as a shot list run would, and builds the report.
+    /// </summary>
+    public InspectReport Inspect(IReadOnlyList<string>? clicked = null, int? depth = null)
+    {
+        var elements = Uia.Elements();
+
+        if (elements.Count == 0)
+            throw new InvalidOperationException($"Process {ProcessId} has no windows with UI Automation elements.");
+
+        var inspected = elements.Select(s => new InspectedElement(s.Info, State(s.Element, true), State(s.Element, false))).ToList();
+        return Inspector.Build(ProcessId, ProcessName(), inspected, clicked, depth);
+    }
+
+    /// <summary>
+    /// Opens the app, plays the click paths and returns the report: what <c>glasstake inspect</c> and MCP
+    /// <c>inspect_app</c> do. A launched app stays open when <paramref name="keepOpen"/> is set.
+    /// </summary>
+    public static async Task<InspectReport> RunAsync(InspectRequest request, bool keepOpen = false, CancellationToken token = default)
+    {
+        var inspector = await OpenAsync(request, token);
+
+        try
+        {
+            var clicked = new List<string>();
+
+            foreach (var path in request.Clicks ?? [])
+                clicked.AddRange(await inspector.ClickPathAsync(path, token));
+
+            return inspector.Inspect(clicked, request.Depth);
+        }
+        finally
+        {
+            if (keepOpen)
+                inspector.Detach();
+            else
+                inspector.Dispose();
+        }
+    }
+
+    private static bool? State(AutomationElement element, bool enabled)
+    {
+        try
+        {
+            //Offscreen came with the walk's cache; enabled is asked now (the walk does not cache it).
+            return enabled ? element.Current.IsEnabled : element.Cached.IsOffscreen;
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+    }
+
+    private string? ProcessName()
+    {
+        try
+        {
+            using var process = Process.GetProcessById(ProcessId);
+            return process.ProcessName;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private bool _detached;
+
+    /// <summary>
+    /// Leaves a launched app running.
+    /// </summary>
+    public void Detach()
+    {
+        _detached = true;
+        _launched?.Dispose();
+    }
+
+    /// <summary>
+    /// Closes a launched app (its windows first, then the process); an attached app is left alone.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_launched == null || _detached)
+            return;
+
+        _detached = true;
+
+        try
+        {
+            if (_launched.HasExited)
+                return;
+
+            foreach (var window in Uia.TopWindows())
+                Uia.CloseWindow(window);
+
+            if (!_launched.WaitForExit(3000))
+                _launched.Kill(true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ElementNotAvailableException or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException)
+        {
+            try
+            {
+                if (!_launched.HasExited)
+                    _launched.Kill(true);
+            }
+            catch (Exception inner) when (inner is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                //Gone meanwhile.
+            }
+        }
+        finally
+        {
+            _launched.Dispose();
+        }
+    }
+}
