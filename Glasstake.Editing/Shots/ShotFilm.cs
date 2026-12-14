@@ -153,20 +153,23 @@ public static class ShotFilm
         if (processId <= 0)
             return;
 
+        //Read before the app closes: its helper processes (7-Zip's 7zG.exe) are found through it.
+        var family = new Glasstake.Direct.Processes.ProcessFamily(processId);
+        family.Refresh();
+
         try
         {
             using var process = Process.GetProcessById(processId);
 
-            if (process.CloseMainWindow() && process.WaitForExit(3000))
-                return;
-
-            if (!process.HasExited)
+            if (!(process.CloseMainWindow() && process.WaitForExit(3000)) && !process.HasExited)
                 process.Kill(true);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             //Gone already.
         }
+
+        family.CloseLeftovers();
     }
 }
 

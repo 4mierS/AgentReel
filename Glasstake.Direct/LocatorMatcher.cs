@@ -23,7 +23,10 @@ public enum MatchKind
     Image,
     /// <summary>The locator names only a control type (and maybe its window), and exactly one element of that type is
     /// there: e.g. the one edit box of a small Win32 dialog, which has no automation id worth writing and no name.</summary>
-    OnlyOfType
+    OnlyOfType,
+    /// <summary>Same Win32 menu item id ("Item 3"), but the name does not fit. Such ids can be positions, so this may
+    /// be another item that moved into the place (see <see cref="LocatorMatcher.IsWin32MenuId"/>).</summary>
+    MenuItemId
 }
 
 /// <summary>
@@ -80,6 +83,9 @@ public static class LocatorMatcher
     {
         locator = Effective(locator);
 
+        if (IsWin32MenuId(locator, element))
+            return ScoreWin32MenuItem(locator, element);
+
         if (!string.IsNullOrEmpty(locator.Window) && !element.WindowTitle.Contains(locator.Window, StringComparison.OrdinalIgnoreCase))
             return 0;
 
@@ -119,6 +125,18 @@ public static class LocatorMatcher
     public static MatchKind KindOf(Locator locator, ElementInfo element)
     {
         locator = Effective(locator);
+
+        if (IsWin32MenuId(locator, element))
+        {
+            if (NameFits(locator, element))
+                return MatchKind.Name;
+
+            //With no name to compare, the id is all there is: taken as the author wrote it.
+            if (string.Equals(locator.AutomationId, element.AutomationId, StringComparison.Ordinal))
+                return string.IsNullOrEmpty(locator.Name) ? MatchKind.AutomationId : MatchKind.MenuItemId;
+
+            return MatchKind.FuzzyName;
+        }
         var sameType = string.IsNullOrEmpty(locator.ControlType) || string.Equals(locator.ControlType, element.ControlType, StringComparison.OrdinalIgnoreCase);
 
         if (!string.IsNullOrEmpty(locator.AutomationId) && string.Equals(locator.AutomationId, element.AutomationId, StringComparison.Ordinal))
@@ -176,7 +194,7 @@ public static class LocatorMatcher
         if (match == null)
             return Drift.Missing;
 
-        if (match.Kind is MatchKind.FuzzyName or MatchKind.AutomationIdOnly or MatchKind.Image)
+        if (match.Kind is MatchKind.FuzzyName or MatchKind.AutomationIdOnly or MatchKind.Image or MatchKind.MenuItemId)
             return Drift.Changed;
 
         var before = locator.Snapshot;
@@ -193,6 +211,71 @@ public static class LocatorMatcher
                     Math.Abs(before.Bounds.Width - now.Bounds.Width) > MoveTolerance || Math.Abs(before.Bounds.Height - now.Bounds.Height) > MoveTolerance;
 
         return moved || !before.Path.SequenceEqual(now.Path) ? Drift.Moved : Drift.Unchanged;
+    }
+
+    /// <summary>
+    /// True when the locator and the element are Win32 menu items whose automation ids the UIA menu proxy made up.
+    /// </summary>
+    /// <remarks>
+    /// The proxy (WindowsMenu in .NET's UIAutomationClientSideProviders, MIT) names a menu item "Item " + its command
+    /// id; an item without one (it opens a submenu, like "Tools" or "Recent files") gets "Item " + its position
+    /// (1-based), separators "Separator " + their position. So "Item 4" can be the fourth entry of a menu, and an
+    /// entry added above it in a new release gives it "Item 5" and gives "Item 4" to its neighbour: an id match then
+    /// finds the wrong item with full confidence (docs/dogfood.md F8, P5). The name decides for these items; the id
+    /// only breaks ties and, alone, finds the item as changed. WPF and WinForms menu items have ids of their own.
+    /// </remarks>
+    public static bool IsWin32MenuId(Locator locator, ElementInfo element) =>
+        string.Equals(element.ControlType, "MenuItem", StringComparison.OrdinalIgnoreCase) &&
+        (string.IsNullOrEmpty(locator.ControlType) || string.Equals(locator.ControlType, "MenuItem", StringComparison.OrdinalIgnoreCase)) &&
+        (LooksLikeWin32MenuId(locator.AutomationId) || (string.IsNullOrEmpty(locator.AutomationId) && LooksLikeWin32MenuId(element.AutomationId)));
+
+    /// <summary>
+    /// "Item 12" or "Separator 3": the id shape the Win32 menu proxy gives.
+    /// </summary>
+    public static bool LooksLikeWin32MenuId(string? id)
+    {
+        if (string.IsNullOrEmpty(id))
+            return false;
+
+        var space = id.IndexOf(' ');
+
+        if (space <= 0 || space == id.Length - 1)
+            return false;
+
+        var word = id[..space];
+        return word is "Item" or "Separator" && id[(space + 1)..].All(char.IsAsciiDigit);
+    }
+
+    private static bool NameFits(Locator locator, ElementInfo element) =>
+        !string.IsNullOrEmpty(locator.Name) && string.Equals(Normalize(locator.Name), Normalize(element.Name), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A Win32 menu item: the same name as a name match (no penalty for another id, positions shift), a similar name as
+    /// a fuzzy match, the same id alone just above the found threshold, so any item with the right name wins.
+    /// </summary>
+    private static double ScoreWin32MenuItem(Locator locator, ElementInfo element)
+    {
+        var pathBonus = locator.Snapshot == null ? 0 : 10 * PathSimilarity(locator.Snapshot.Path, element.Path);
+        var placeBonus = locator.Snapshot == null ? 0 : 5 * Closeness(locator.Snapshot.Bounds, element.Bounds);
+        var sameId = !string.IsNullOrEmpty(locator.AutomationId) && string.Equals(locator.AutomationId, element.AutomationId, StringComparison.Ordinal);
+        var idBonus = sameId ? 5 : 0;
+
+        if (NameFits(locator, element))
+            return 80 + idBonus + pathBonus + placeBonus;
+
+        if (!string.IsNullOrEmpty(locator.Name))
+        {
+            var similarity = Similarity(locator.Name, element.Name);
+
+            if (similarity >= FuzzyThreshold)
+                return 50 + 20 * similarity + idBonus + pathBonus + placeBonus;
+        }
+
+        //The id alone, with a name that does not fit (or no name to compare): found, but as changed.
+        if (sameId)
+            return FoundThreshold + (string.IsNullOrEmpty(locator.Name) ? 30 : 0) + pathBonus / 2 + placeBonus / 2;
+
+        return 0;
     }
 
     /// <summary>

@@ -107,7 +107,7 @@ public static class Vision
         try
         {
             var element = AutomationElement.FromPoint(new Point(screen.X + screen.Width / 2, screen.Y + screen.Height / 2));
-            return element.Current.ProcessId == uia.ProcessId ? element : null;
+            return uia.Owns(element.Current.ProcessId) ? element : null;
         }
         catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException)
         {

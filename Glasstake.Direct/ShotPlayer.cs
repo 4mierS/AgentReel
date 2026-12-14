@@ -451,7 +451,7 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
     {
         try
         {
-            if (WindowFrames.Capture(uia.ProcessId) is { } frame)
+            if (WindowFrames.Capture(uia.ProcessIds) is { } frame)
                 frames.Add(step.Id, frame, elapsedMs);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Runtime.InteropServices.ExternalException)
@@ -562,6 +562,8 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
         }
         finally
         {
+            //Helper processes the app started (7-Zip's 7zG.exe) outlive it and would lock its folder against an update.
+            uia?.Family?.CloseLeftovers();
             process.Dispose();
         }
     }
