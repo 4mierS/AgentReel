@@ -50,16 +50,18 @@ public static class WindowFrames
 
     /// <summary>
     /// A step frame plus the bounds of the step's element masks in it (<see cref="ElementMasks"/>), so visual drift
-    /// can mask those elements later without the app. The bounds are taken right after the frame.
+    /// can mask those elements later without the app, and the text caret (<see cref="TextCaret"/>, a
+    /// <see cref="FrameRecord"/>). Both are taken right after the frame.
     /// </summary>
     internal static (Picture Frame, IReadOnlyList<MaskElement> Elements)? CaptureStep(Uia uia, IReadOnlyList<VisualMask> masks)
     {
         if (CaptureWindow(uia.ProcessIds) is not var (frame, hwnd))
             return null;
 
-        if (masks.Count == 0 || !Crops.WindowOrigin(hwnd, out var x, out var y))
+        if (!Crops.WindowOrigin(hwnd, out var x, out var y))
             return (frame, []);
 
-        return (frame, ElementMasks.Locate(uia, masks, hwnd, x, y));
+        var (caret, focus) = TextCaret.Locate(uia, hwnd, x, y);
+        return (frame, new FrameRecord(masks.Count == 0 ? [] : ElementMasks.Locate(uia, masks, hwnd, x, y), caret, focus));
     }
 }

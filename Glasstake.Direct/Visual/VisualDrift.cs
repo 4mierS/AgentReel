@@ -87,6 +87,12 @@ public sealed record VisualOptions
     public int AreaSize { get; init; } = 16;
 
     public IReadOnlyList<VisualMask> Masks { get; init; } = [];
+
+    /// <summary>
+    /// Ignore the blinking text caret (<see cref="TextCaret"/>): mask the caret recorded with either frame, and treat a
+    /// thin vertical line changed inside the focused text element as the caret. On by default.
+    /// </summary>
+    public bool IgnoreCaret { get; init; } = true;
 }
 
 public enum VisualStatus
@@ -290,6 +296,20 @@ public static class VisualDrift
                 warnings.Add(warning);
         }
 
+        //The blinking caret: masked where either frame recorded it (listed once, like an element mask).
+        if (options.IgnoreCaret && (beforeFrame?.Caret != null || afterFrame?.Caret != null))
+        {
+            var was = beforeFrame?.Caret is { } bc ? ElementMasks.Clip(TextCaret.Padded(bc), width, height) : null;
+            var now = afterFrame?.Caret is { } ac ? ElementMasks.Clip(TextCaret.Padded(ac), width, height) : null;
+            areas.Add(new MaskedArea(TextCaret.MaskName, was, now));
+
+            if (was is { } w)
+                boxes.Add(w);
+
+            if (now is { } n && n != was)
+                boxes.Add(n);
+        }
+
         var masked = MaskMap(width, height, boxes);
         var changed = new bool[width * height];
         var count = 0;
@@ -311,6 +331,24 @@ public static class VisualDrift
 
             changed[i] = true;
             count++;
+        }
+
+        //Apps without a Win32 caret (or a frame that did not record it): a thin line in the focused text field.
+        if (options.IgnoreCaret && count > 0)
+        {
+            var fields = new[] { beforeFrame?.TextFocus, afterFrame?.TextFocus }.OfType<Box>().Distinct().ToList();
+            var (lines, pixels) = TextCaret.RemoveNoise(changed, width, height, fields);
+
+            foreach (var line in lines)
+            {
+                for (var y = line.Y; y < line.Y + line.Height; y++)
+                for (var x = line.X; x < line.X + line.Width; x++)
+                    masked[y * width + x] = true;
+
+                areas.Add(new MaskedArea(TextCaret.MaskName, line, line));
+            }
+
+            count -= pixels;
         }
 
         var (score, regions) = Areas(changed, width, height, options);
