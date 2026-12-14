@@ -220,3 +220,38 @@ Rules:
 For D4: the `runas /trustlevel` probe and wrapper in `samples/dogfood/glasstake.ps1` are no longer needed for F9; an
 elevated CLI lowers the app by itself. Checked by `Glasstake.Direct.Tests/LaunchTests.cs` on the elevated Build runner
 (the WPF sample runs at Medium, its title is found through the launched id, and `app.elevated: true` keeps it High).
+
+## Run 3 (D4): wave 6 on the real apps
+
+Third run with the same three apps (Notepad++ 8.6.9 → 8.7.9, 7-Zip 24.08 → 25.01, KeePassXC 2.7.9 → 2.7.10) after
+wave 6 (U2 menus in the player, E1 non-elevated launch, X1 capture exclusion, I3 inspect ids and mask suggestions).
+One dispatch of `dogfood.yml`.
+
+### What changed for the run
+
+- **Shot lists**:
+  - Notepad++: unchanged. They already click the menu bar item, then the item in the open popup (`View` → `Word wrap`,
+    `Search` → `Find...`, `Settings` → `Preferences...`): the F23 blocker U2 (P11) targets.
+  - KeePassXC: back from the toolbar to the Qt menus where a user would use them (U2, P14). `new-entry` clicks
+    `Entries` → `New Entry…`, `generator` clicks `Tools` → `Password Generator` (the toolbar button still closes it).
+    `unlock` has no menu. Captions and edits follow.
+  - 7-Zip: unchanged.
+- **Workflow** (`.github/workflows/dogfood.yml`):
+  - D3's `runas /trustlevel` probe and wrapper are gone (F25). The runner stays elevated and Glasstake lowers the app
+    itself (E1). Input `limited` became `elevated` (default false; true sets `GLASSTAKE_ELEVATED=1`, E1's opt-out).
+    Step *Elevation* prints the evidence (shell elevated, explorer present).
+  - The dogfood folder grants the runner user Modify (inherited): it is made by the elevated runner (owner
+    Administrators, deny-only in a filtered token), and the lowered apps write into it (Notepad++'s portable
+    `config.xml`, 7-Zip's new folder, KeePassXC's database).
+  - `samples/dogfood/watch-apps.ps1` watches every window of the app folder while baseline/film and the new-release
+    check run: title, Win32 class, display affinity, the process's integrity level and the **launch way**, inferred
+    without product logs (the token's logon session is the shell's → `ShellToken`, or `ShellParent` when the parent is
+    explorer; the elevated session with Medium → `RestrictedToken`; High → not lowered). It warns about every title
+    with "[Administrator]" and writes `windows-<phase>.csv` to the artifact and a line to the step summary.
+  - *KeePassXC's capture block (X1)*: one `film unlock` as a user would start KeePassXC, watched (display affinity),
+    before the other runs. Then, if `KeePassXC.exe` names `allow-screencapture`, the other runs pass
+    `--allow-screencapture`, so a capture block cannot hide the menu results.
+  - `inspect.ps1` passes `--masks` (I3, P16) to every dump; the 7-Zip benchmark masks come from
+    `masks-from-inspect.ps1`, which since I3 takes `glasstake inspect --report … --masks` suggestions instead of D3's
+    regex (F21).
+- **Product code**: none changed.

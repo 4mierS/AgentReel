@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "kpxc-generator",
-  "description": "KeePassXC (Qt): make a strong password with the toolbar's Password Generator (the random value and its entropy are element masks). Qt's popup menus are not reachable yet (Run 2 F27). D3 dogfooding.",
+  "description": "KeePassXC (Qt): make a strong password with Tools > Password Generator (a Qt menu bar and its QMenu popup, Run 2 F27 / U2 P14; the random value and its entropy are element masks), closed with the toolbar button. D3/D4 dogfooding.",
   "app": { "path": "KeePassXC.exe", "arguments": "dogfood.kdbx", "windowTitle": "KeePassXC" },
   "setup": {
     "commands": [
@@ -10,9 +10,10 @@
   },
   "steps": [
     { "id": "open", "action": "launch" },
-    { "id": "generator", "action": "click", "target": { "name": "Password Generator", "controlType": "CheckBox" }, "caption": "Click Password Generator in the toolbar" },
+    { "id": "tools", "action": "click", "target": { "name": "Tools", "controlType": "MenuItem" }, "caption": "Open the Tools menu" },
+    { "id": "generator", "action": "click", "target": { "name": "Password Generator", "controlType": "MenuItem" }, "caption": "Click Password Generator" },
     { "id": "generated", "action": "pause", "ms": 1500, "caption": "KeePassXC shows a new random password" },
-    { "id": "close", "action": "click", "target": { "name": "Password Generator", "controlType": "CheckBox" }, "caption": "Click it again to close the generator" }
+    { "id": "close", "action": "click", "target": { "name": "Password Generator", "controlType": "CheckBox" }, "caption": "Click Password Generator in the toolbar to close it" }
   ],
   "masks": [
     { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.editNewPassword", "controlType": "Group" }, "step": "generator", "name": "generated password" },
