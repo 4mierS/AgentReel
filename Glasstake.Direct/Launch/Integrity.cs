@@ -77,20 +77,34 @@ public static partial class Integrity
     /// <summary>
     /// The integrity level of a running process; null when it cannot be read (gone, or protected).
     /// </summary>
-    public static IntegrityLevel? Of(int processId)
+    public static IntegrityLevel? Of(int processId) => Of(processId, out _);
+
+    /// <summary>
+    /// The integrity level of a running process; null when it cannot be read, with the Win32 error of the call that
+    /// failed in <paramref name="error"/> (0 when the token was opened but held no label).
+    /// </summary>
+    public static IntegrityLevel? Of(int processId, out int error)
     {
+        error = 0;
+
         if (!OperatingSystem.IsWindows())
             return null;
 
         var process = Native.OpenProcess(Native.ProcessQueryLimitedInformation, false, (uint)processId);
 
         if (process == IntPtr.Zero)
+        {
+            error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
             return null;
+        }
 
         try
         {
             if (!OpenProcessToken(process, Native.TokenQuery, out var token))
+            {
+                error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
                 return null;
+            }
 
             try
             {

@@ -9,7 +9,9 @@ namespace Glasstake.Direct.Inspect;
 /// </summary>
 public static class InspectLaunch
 {
-    public static string Describe(LaunchMode mode, IntegrityLevel? integrity, string? warning)
+    /// <param name="fallback">AppLauncher's line on the earlier ways that did not work (<see cref="LaunchedApp.FallbackNote"/>),
+    /// so the dump says why, for example, the basic-user token was used instead of the shell's (dogfood P26).</param>
+    public static string Describe(LaunchMode mode, IntegrityLevel? integrity, string? warning, string? fallback = null)
     {
         var level = integrity == null ? "" : $", {integrity} integrity";
 
@@ -21,6 +23,9 @@ public static class InspectLaunch
             LaunchMode.RestrictedToken => $"Launched with a basic-user token (administrators denied{level}), as a shot list run starts it.",
             _ => $"Launched elevated like Glasstake{level}: titles may show \"[Administrator]\" and the app may behave differently than for a user."
         };
+
+        if (fallback != null)
+            text = $"{text} {fallback}";
 
         return warning == null ? text : $"{text} {warning}";
     }

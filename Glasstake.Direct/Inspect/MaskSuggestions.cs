@@ -22,7 +22,9 @@ public sealed record SuggestedMask(Locator Element, int Padding, string Name)
 /// <param name="Finds">True when the mask's locator (which never names the value) picks this element. False: no
 /// automation id or type tells it apart; a pixel mask is the fallback.</param>
 /// <param name="Optional">True for elements that change only with a value next to them (a quality label, a progress
-/// bar; kinds "dependent" and "progress"): mask them when that value is masked and they changed with it.</param>
+/// bar; kinds "dependent" and "progress"): mask them when that value is masked and they changed with it. Also for
+/// generated values in fields and groups (kind "generated", dogfood P28): a password generator's output next to its
+/// entropy, or a field that shows a random-looking key; a shot list that types the value itself does not need it.</param>
 public sealed record MaskSuggestion(SuggestedMask Mask, string Window, string ControlType, string? AutomationId, string Value, string Kind, string Reason, bool Finds, bool Optional = false);
 
 /// <summary>
@@ -32,8 +34,10 @@ public sealed record MaskSuggestion(SuggestedMask Mask, string Window, string Co
 /// would hide a true change between releases. Only shown text is looked at (Text, Edit, list and data items, status
 /// bars); buttons and menus are labels. Items of option lists and combo boxes are fixed choices, not readings (7-Zip's
 /// dictionary sizes "256 KB" … "4 GB", dogfood F38, P21), and are left out. Labels whose text follows a value next to
-/// them ("Password Quality: Excellent" beside "Entropy: 131.40 bit") and progress bars are optional suggestions. The
-/// author confirms each suggestion; nothing is masked by itself.
+/// them ("Password Quality: Excellent" beside "Entropy: 131.40 bit") and progress bars are optional suggestions, as
+/// are generated values that UI Automation does not show as text (KeePassXC's generated password, a Group next to the
+/// entropy reading, F49) and fields whose shown text is a random-looking key. The author confirms each suggestion;
+/// nothing is masked by itself.
 /// </summary>
 public static partial class MaskSuggestions
 {
@@ -81,6 +85,96 @@ public static partial class MaskSuggestions
     // "Password Quality: Excellent": a label, a colon and a word or two of state (no digits; checked by the caller).
     [GeneratedRegex(@"^[^:]{2,40}:\s*\p{L}[\p{L} '-]{0,30}$", RegexOptions.CultureInvariant)]
     private static partial Regex StateLabel();
+
+    // An element that holds a generated secret or key, by its name or automation id ("Generated password",
+    // "editNewPassword", "passphraseEdit", "tokenBox", "Random seed"); "keyboard", "Hotkey" or "Passwords" (a menu) are
+    // not matched by these words alone, the caller also needs an entropy reading next to it.
+    [GeneratedRegex(@"generat|password|passphrase|passwort|kennwort|secret|token|random|\bseed\b|\buuid\b|\bguid\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex GeneratedWord();
+
+    // A reading of how random a value is: "Entropy: 131.40 bit", "Entropie: 93 Bit", "64 bits of entropy".
+    [GeneratedRegex(@"entrop|\d\s?bits?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EntropyReading();
+
+    // Text that is not a key: paths, URLs, mail addresses, versions, file names.
+    [GeneratedRegex(@"[\/:@]|\d+\.\d+|\.[A-Za-z]{2,4}$|\s", RegexOptions.CultureInvariant)]
+    private static partial Regex NotAKey();
+
+    // A GUID or a long hex string with letters and digits (an API key, a hash): 16 or more hex digits.
+    [GeneratedRegex(@"^\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?$|^(?=[0-9A-Fa-f]*\d)(?=[0-9A-Fa-f]*[A-Fa-f])[0-9A-Fa-f]{16,}$", RegexOptions.CultureInvariant)]
+    private static partial Regex HexKey();
+
+    /// <summary>
+    /// Control types that hold a generated value without showing it as text to UI Automation (a password field, a
+    /// custom widget around it), or that show it in their name (an edit box).
+    /// </summary>
+    private static readonly HashSet<string> GeneratedTypes = ["Edit", "Group", "Custom", "Pane", "Document"];
+
+    /// <summary>
+    /// Shortest text that counts as a random-looking key.
+    /// </summary>
+    private const int MinKeyLength = 12;
+
+    /// <summary>
+    /// True for text that looks like a generated key or password: a GUID or long hex string, or at least
+    /// <see cref="MinKeyLength"/> characters without spaces that mix at least three of lower case, upper case, digits
+    /// and symbols and switch between them often ("x7$Kq9!mPz2&amp;"). Paths, URLs, versions and file names, words with
+    /// a number ("Build20261214", "PasswordGeneratorWidget") are not keys. Pure.
+    /// </summary>
+    public static bool LooksRandom(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        text = text.Trim();
+
+        if (text.Length > MaxValueLength)
+            return false;
+
+        if (HexKey().IsMatch(text))
+            return true;
+
+        if (text.Length < MinKeyLength || NotAKey().IsMatch(text))
+            return false;
+
+        static int Class(char c) => char.IsLower(c) ? 0 : char.IsUpper(c) ? 1 : char.IsDigit(c) ? 2 : 3;
+
+        var classes = text.Select(Class).ToList();
+
+        if (classes.Distinct().Count() < 3)
+            return false;
+
+        //Random text changes its character class at about every second character; words and numbers keep it for runs.
+        var switches = classes.Zip(classes.Skip(1)).Count(c => c.First != c.Second);
+        return switches >= (text.Length - 1) * 0.4;
+    }
+
+    /// <summary>
+    /// Why <paramref name="element"/> looks like it holds a generated value, or null (dogfood P28): a field or group
+    /// named for a password, key or token with an entropy reading next to it, or an edit box whose text looks random.
+    /// </summary>
+    private static string? Generated(ElementInfo element, IReadOnlyList<ElementInfo> all, IReadOnlyDictionary<ElementInfo, (string Kind, string Reason)> values)
+    {
+        if (!GeneratedTypes.Contains(element.ControlType))
+            return null;
+
+        if (element.ControlType == "Edit" && LooksRandom(element.Name))
+            return "its text looks generated (a random key or password): mask it unless the shot list types it";
+
+        var id = element.AutomationId == null ? null : element.AutomationId[(element.AutomationId.LastIndexOf('.') + 1)..];
+
+        if (!GeneratedWord().IsMatch(element.Name ?? "") && !GeneratedWord().IsMatch(id ?? ""))
+            return null;
+
+        var reading = all.Where(w => !ReferenceEquals(w, element) && w.WindowTitle == element.WindowTitle && values.ContainsKey(w) && EntropyReading().IsMatch(w.Name ?? ""))
+            .Select(s => (Element: s, Gap: Gap(element.Bounds, s.Bounds)))
+            .Where(w => w.Gap <= NeighbourGap)
+            .OrderBy(o => o.Gap)
+            .Select(s => s.Element)
+            .FirstOrDefault();
+
+        return reading == null ? null : $"holds a generated value (next to \"{OneLine(reading.Name!)}\"); UI Automation does not show it as text: mask it when the run generates a new one";
+    }
 
     /// <summary>
     /// Vertical pixels between a state label and the value or bar it describes (same row, or the row next to it).
@@ -153,6 +247,22 @@ public static partial class MaskSuggestions
                 optional[element] = ("dependent", $"its text may follow the value next to it (\"{OneLine(next.Name ?? next.ControlType)}\"): mask it with that value if it changed too");
         }
 
+        //Third pass: generated values (P28). A field inside an element already suggested (KeePassXC's line edit inside
+        //its password widget, same bounds) is covered by the outer one.
+        var generated = new List<ElementInfo>();
+
+        foreach (var element in all)
+        {
+            if (found.ContainsKey(element) || optional.ContainsKey(element) || generated.Any(a => Inside(element, a)))
+                continue;
+
+            if (Generated(element, all, found) is { } why)
+            {
+                generated.Add(element);
+                optional[element] = ("generated", why);
+            }
+        }
+
         var list = new List<MaskSuggestion>();
 
         foreach (var element in all)
@@ -209,6 +319,22 @@ public static partial class MaskSuggestions
             .OrderBy(o => o.Gap)
             .Select(s => s.Element)
             .FirstOrDefault();
+
+    /// <summary>
+    /// True when <paramref name="inner"/> lies below <paramref name="outer"/> in the tree (same window, its path goes
+    /// through it) or within its bounds.
+    /// </summary>
+    private static bool Inside(ElementInfo inner, ElementInfo outer)
+    {
+        if (inner.WindowTitle != outer.WindowTitle)
+            return false;
+
+        if (outer.AutomationId != null && inner.Path.Any(a => a.StartsWith($"{outer.ControlType}#{outer.AutomationId}", StringComparison.Ordinal)))
+            return true;
+
+        Box o = outer.Bounds, i = inner.Bounds;
+        return o.Width > 0 && o.Height > 0 && i.X >= o.X && i.Y >= o.Y && i.X + i.Width <= o.X + o.Width && i.Y + i.Height <= o.Y + o.Height;
+    }
 
     /// <summary>
     /// Vertical pixels between two boxes; 0 when they share a row.
