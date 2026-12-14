@@ -176,4 +176,14 @@ internal sealed class BenchmarkForm : Form
 
         Controls.AddRange([start, result]);
     }
+
+    /// <summary>
+    /// "--with-helper": a window titled "Helper host" that starts the Benchmark dialog in a child process at once, so
+    /// the process family can be tested without clicking through menus.
+    /// </summary>
+    public static Form WithHelper()
+    {
+        Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--benchmark") { UseShellExecute = false });
+        return new Form { Text = "Helper host", ClientSize = new Size(240, 80), StartPosition = FormStartPosition.Manual, Location = new Point(40, 40) };
+    }
 }

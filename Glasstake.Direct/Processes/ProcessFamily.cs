@@ -182,6 +182,12 @@ internal static partial class ProcessTable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
 
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetExitCodeProcess(IntPtr process, out uint code);
+
+    private const uint StillActive = 259;
+
     [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CloseHandle(IntPtr handle);
@@ -225,11 +231,12 @@ internal static partial class ProcessTable
 
         try
         {
-            if (!GetProcessTimes(handle, out var creation, out var exit, out _, out _))
+            if (!GetProcessTimes(handle, out var creation, out _, out _, out _))
                 return null;
 
-            //A process that has ended but whose handle someone still holds keeps answering; it is not running.
-            if (exit != 0)
+            //A process that has ended but whose handle someone still holds keeps answering; it is not running. (The exit
+            //time of GetProcessTimes is undefined while a process runs, so the exit code tells.)
+            if (!GetExitCodeProcess(handle, out var code) || code != StillActive)
                 return null;
 
             var buffer = stackalloc char[1024];

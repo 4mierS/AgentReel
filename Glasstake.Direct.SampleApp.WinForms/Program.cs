@@ -20,6 +20,8 @@ public static class Program
         //Native Win32 menus and a dialog in a second process (MenusSample.cs): what real Win32 apps like 7-Zip do.
         if (args.Contains("--benchmark"))
             Application.Run(new BenchmarkForm());
+        else if (args.Contains("--with-helper"))
+            Application.Run(BenchmarkForm.WithHelper());
         else if (args.Contains("--menus"))
             Application.Run(new MenusForm(args.Contains("--v2")));
         else

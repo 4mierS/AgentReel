@@ -91,6 +91,43 @@ public class MenusSampleTests
     }
 
     [DesktopFact]
+    public async Task The_process_family_finds_a_helper_process_its_window_and_closes_it()
+    {
+        using var root = Process.Start(new ProcessStartInfo(SampleApp, "--with-helper") { UseShellExecute = false })!;
+        var startedAt = root.StartTime;
+        var family = new Glasstake.Direct.Processes.ProcessFamily(root.Id);
+        var uia = new Uia(root.Id);
+        var watch = Stopwatch.StartNew();
+
+        try
+        {
+            while ((family.Ids().Count < 2 || !uia.WindowTitles().Any(a => a == "Benchmark")) && watch.ElapsedMilliseconds < 10_000)
+                await Task.Delay(200);
+
+            var ids = family.Ids();
+            var children = Process.GetProcessesByName(ExeName).Where(w => w.Id != root.Id && StartedAfter(w, startedAt)).Select(s => s.Id).ToList();
+            var detail = $"root {root.Id}, family [{string.Join(", ", ids)}], sample processes started since [{string.Join(", ", children)}], windows [{string.Join(", ", uia.WindowTitles())}]";
+
+            Assert.True(ids.Count == 2, detail);
+            Assert.True(uia.WindowTitles().Contains("Benchmark"), detail);
+
+            root.Kill();
+            root.WaitForExit(5000);
+
+            var killed = family.CloseLeftovers(500);
+            Assert.True(killed.Count == 1 && killed[0].Contains(ExeName), $"killed [{string.Join(", ", killed)}]; {detail}");
+        }
+        finally
+        {
+            foreach (var left in Process.GetProcessesByName(ExeName).Where(w => StartedAfter(w, startedAt)))
+            {
+                left.Kill();
+                left.Dispose();
+            }
+        }
+    }
+
+    [DesktopFact]
     public async Task Win32_menu_ids_are_positions_for_submenus_and_the_name_finds_them_after_a_shift()
     {
         static ShotList Recent(AppTarget app) => new()
