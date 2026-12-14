@@ -178,8 +178,8 @@ public sealed record VideoRegistry
                 {
                     Unknowns(errors, at + $"masks[{m}].", mask.Unknown);
 
-                    if (mask.Width <= 0 || mask.Height <= 0 || mask.X < 0 || mask.Y < 0)
-                        errors.Add(at + $"masks[{m}]: x and y must be 0 or more, width and height more than 0.");
+                    if (mask.ToVisual().Problem() is { } problem)
+                        errors.Add(at + $"masks[{m}]: {problem}.");
                 }
             }
 
@@ -281,13 +281,31 @@ public enum ApprovalMode
 }
 
 /// <summary>
-/// An area the visual compare ignores, in pixels of the step frame.
+/// An area the visual compare ignores: a box in pixels of the step frame, or an element by locator that the mask
+/// follows when the layout moves (<see cref="Element"/>).
 /// </summary>
 /// <param name="Step">Only for this step; all steps when missing.</param>
 public sealed record RegistryMask(int X, int Y, int Width, int Height, string? Step = null)
 {
+    /// <summary>
+    /// The element to mask, in the shape of a shot list target; x, y, width and height are left out then.
+    /// </summary>
+    public Locator? Element { get; init; }
+
+    /// <summary>
+    /// Pixels around the element (negative: inside it).
+    /// </summary>
+    public int Padding { get; init; }
+
+    /// <summary>
+    /// What it hides, for the report.
+    /// </summary>
+    public string? Name { get; init; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Unknown { get; init; }
+
+    public Visual.VisualMask ToVisual() => new(X, Y, Width, Height, Step, Name) { Element = Element, Padding = Padding };
 }
 
 /// <summary>
