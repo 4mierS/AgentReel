@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "kpxc-generator",
-  "description": "KeePassXC (Qt): make a strong password with the toolbar's Password Generator (the random value and its entropy are element masks). Qt's popup menus are not reachable yet (Run 2 F27). D3 dogfooding.",
+  "description": "KeePassXC (Qt): make a strong password with Tools > Password Generator (a Qt menu bar and its QMenu popup, Run 2 F27 / U2 P14; the random value and its entropy are element masks), closed with its Close button. D3/D4 dogfooding.",
   "app": { "path": "KeePassXC.exe", "arguments": "dogfood.kdbx", "windowTitle": "KeePassXC" },
   "setup": {
     "commands": [
@@ -10,14 +10,19 @@
   },
   "steps": [
     { "id": "open", "action": "launch" },
-    { "id": "generator", "action": "click", "target": { "name": "Password Generator", "controlType": "CheckBox" }, "caption": "Click Password Generator in the toolbar" },
+    { "id": "tools", "action": "click", "target": { "name": "Tools", "controlType": "MenuItem" }, "caption": "Open the Tools menu" },
+    { "id": "generator", "action": "click", "target": { "name": "Password Generator", "controlType": "MenuItem" }, "caption": "Click Password Generator" },
     { "id": "generated", "action": "pause", "ms": 1500, "caption": "KeePassXC shows a new random password" },
-    { "id": "close", "action": "click", "target": { "name": "Password Generator", "controlType": "CheckBox" }, "caption": "Click it again to close the generator" }
+    { "id": "close", "action": "click", "target": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.buttonClose", "controlType": "Button" }, "caption": "Click Close" }
   ],
   "masks": [
     { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.editNewPassword", "controlType": "Group" }, "step": "generator", "name": "generated password" },
     { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.entropyLabel", "controlType": "Text" }, "step": "generator", "name": "entropy of the generated password" },
     { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.editNewPassword", "controlType": "Group" }, "step": "generated", "name": "generated password" },
-    { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.entropyLabel", "controlType": "Text" }, "step": "generated", "name": "entropy of the generated password" }
+    { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.entropyLabel", "controlType": "Text" }, "step": "generated", "name": "entropy of the generated password" },
+    { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.entropyProgressBar", "controlType": "ProgressBar" }, "step": "generator", "name": "strength bar of the generated password" },
+    { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.strengthLabel", "controlType": "Text" }, "step": "generator", "name": "quality of the generated password" },
+    { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.entropyProgressBar", "controlType": "ProgressBar" }, "step": "generated", "name": "strength bar of the generated password" },
+    { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.strengthLabel", "controlType": "Text" }, "step": "generated", "name": "quality of the generated password" }
   ]
 }

@@ -5,7 +5,8 @@
   "app": { "path": "notepad++.exe", "arguments": "-nosession -noPlugin dogfood.txt", "windowTitle": "Notepad++" },
   "setup": {
     "commands": [
-      { "id": "clean-settings", "delete": "%DOGFOOD_APP_DIR%\\config.xml" }
+      { "id": "clean-settings", "delete": "%DOGFOOD_APP_DIR%\\config.xml" },
+      { "id": "no-updater", "delete": "%DOGFOOD_APP_DIR%\\updater\\GUP.exe" }
     ]
   },
   "steps": [

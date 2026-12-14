@@ -1,6 +1,7 @@
 {
   "edits": [
-    { "id": "new-caption", "kind": "caption", "at": { "stepId": "new" }, "text": "Click New Entry in the toolbar" },
+    { "id": "entries-caption", "kind": "caption", "at": { "stepId": "entries" }, "text": "Open the Entries menu" },
+    { "id": "new-caption", "kind": "caption", "at": { "stepId": "new" }, "text": "Click New Entry…" },
     { "id": "title-caption", "kind": "caption", "at": { "stepId": "title" }, "text": "Give the entry a title" },
     { "id": "username-caption", "kind": "caption", "at": { "stepId": "username" }, "text": "Type the user name" },
     { "id": "ok-caption", "kind": "caption", "at": { "stepId": "ok" }, "text": "Click OK" },

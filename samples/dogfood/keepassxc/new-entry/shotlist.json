@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "kpxc-new-entry",
-  "description": "KeePassXC (Qt): add an entry with the toolbar's New Entry button (the entry editor; Qt's popup menus are not reachable yet, Run 2 F27). The database is unlocked in the setup, not on film. D3 dogfooding.",
+  "description": "KeePassXC (Qt): add an entry with Entries > New Entry… (a Qt menu bar and its QMenu popup, Run 2 F27 / U2 P14; then the entry editor). The database is unlocked in the setup, not on film. D3/D4 dogfooding.",
   "app": { "path": "KeePassXC.exe", "arguments": "dogfood.kdbx", "windowTitle": "KeePassXC" },
   "setup": {
     "commands": [
@@ -15,7 +15,8 @@
   },
   "steps": [
     { "id": "open", "action": "launch" },
-    { "id": "new", "action": "click", "target": { "name": "New Entry…", "controlType": "Button" }, "caption": "Click New Entry in the toolbar" },
+    { "id": "entries", "action": "click", "target": { "name": "Entries", "controlType": "MenuItem" }, "caption": "Open the Entries menu" },
+    { "id": "new", "action": "click", "target": { "name": "New Entry…", "controlType": "MenuItem" }, "caption": "Click New Entry…" },
     { "id": "title", "action": "type", "target": { "name": "Title", "controlType": "Edit" }, "text": "Example bank", "caption": "Give the entry a title" },
     { "id": "username", "action": "type", "target": { "name": "Username", "controlType": "Edit" }, "text": "demo-user", "caption": "Type the user name" },
     { "id": "ok", "action": "click", "target": { "name": "OK", "controlType": "Button" }, "caption": "Click OK" },

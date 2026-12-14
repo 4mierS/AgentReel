@@ -1,8 +1,9 @@
 {
   "edits": [
-    { "id": "generator-caption", "kind": "caption", "at": { "stepId": "generator" }, "text": "Click Password Generator in the toolbar" },
+    { "id": "tools-caption", "kind": "caption", "at": { "stepId": "tools" }, "text": "Open the Tools menu" },
+    { "id": "generator-caption", "kind": "caption", "at": { "stepId": "generator" }, "text": "Click Password Generator" },
     { "id": "generated-caption", "kind": "caption", "at": { "stepId": "generated" }, "text": "KeePassXC shows a new random password" },
-    { "id": "close-caption", "kind": "caption", "at": { "stepId": "close" }, "text": "Click it again to close the generator" },
+    { "id": "close-caption", "kind": "caption", "at": { "stepId": "close" }, "text": "Click Close" },
     { "id": "generator-highlight", "kind": "highlight", "at": { "stepId": "generator" }, "followElement": true }
   ]
 }
