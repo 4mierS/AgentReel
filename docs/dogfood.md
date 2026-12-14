@@ -327,3 +327,34 @@ the foreground before the menu item is clicked (F32). U2's new step error named 
 | P22 | Visual drift: ignore the text caret (a 1-px-wide vertical difference in an edit) or hide it before the step frame. | F39 | S |
 | P23 | `waitFor` (and `expect`) should not accept a fuzzy name match below a high threshold. | F40 | XS |
 | – | Re-run Notepad++ (with the updater removed) and KeePassXC new-entry once, to close P11 and P19. | F32, F36 | run |
+
+## Run 4 (D5): wave 7 on the real apps
+
+Fourth run with the same three apps (Notepad++ 8.6.9 → 8.7.9, 7-Zip 24.08 → 25.01, KeePassXC 2.7.9 → 2.7.10) after
+wave 7 (M2 matching in open menus and waits, I4 inspect polish, V2 caret). One dispatch of `dogfood.yml`. Run 3 already
+used F41–F43, so this run's findings start at **F44**; V2 proposed P24, so new follow-ups start at **P25**.
+
+### What changed for the run
+
+- **Shot lists**: unchanged since D4's last push, which was never run: Notepad++'s setup deletes `updater\GUP.exe`
+  (F32), KeePassXC `generator` masks the strength bar and quality label and closes with its Close button (F38).
+- **Inspect** (`samples/dogfood/inspect.ps1`):
+  - Notepad++ gets a reset before its dumps (`samples/dogfood/notepadpp/reset.ps1`: no `config.xml`, no
+    `updater\GUP.exe`), the state the shot lists' setup makes, so the updater cannot close the inspected menus now that
+    inspect also starts the app as a normal user (I4, P17).
+  - Every dump goes into a summary (step summary and `inspect-summary.csv`): the launch line inspect writes (I4),
+    the number of titles with "[Administrator]", elements, mask suggestions (all, optional, finding their element).
+  - KeePassXC, new: dumps on an **unlocked** database (`-Unlocked "-;Entries>New Entry..."`), the entry editor that
+    was never inspected (P19, F36). Inspect cannot type a password, so the script starts KeePassXC itself with its
+    documented `--pw-stdin` option (the throwaway password on standard input) and inspect attaches. That start is the
+    runner's own (elevated), so those dumps do not count for P17.
+- **Masks** (`samples/dogfood/masks-from-inspect.ps1`): counts per kind and optional go to the step summary (7-Zip
+  benchmark: suggestions vs. taken, I4 P21). New `-Compare` (KeePassXC generator): sets inspect's suggestions against
+  D4's hand masks without writing anything.
+- **Report** (`samples/dogfood/report.ps1`): the look per step from `visual.json` (status, score, changed areas, what
+  was masked, text-caret masks counted apart; V2 P22), and one line per video in the step summary, so F39's two areas
+  can be judged without the artifact (P24).
+- **Workflow**: the matrix passes the Notepad++ reset and the KeePassXC unlocked click paths; the KeePassXC capture
+  probe keeps the CLI's output and says in the summary whether X1's message names `--allow-screencapture` (I4 P20);
+  a step compares the generator suggestions with the hand masks; headers per check in the step summary.
+- **Product code**: none changed.

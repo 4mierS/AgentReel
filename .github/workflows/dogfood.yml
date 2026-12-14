@@ -1,12 +1,13 @@
 name: Dogfood
 
-# D2/D3/D4: Glasstake on real third-party Windows software, not only on our own sample apps. For each app, the old
+# D2–D5: Glasstake on real third-party Windows software, not only on our own sample apps. For each app, the old
 # release is "the published build" and the new release is "the next build":
 #
 #   1. elevation     the runner is elevated; Glasstake starts the apps as a normal user by itself since E1 (P13)
 #   2. install old   download the pinned release (SHA-256 checked), unpack it into one app folder
 #   3. inspect       `glasstake inspect --masks` after a few clicks: the UI Automation tree as the matcher sees it, with
-#                    the suggested locators and element masks (text in the log, JSON in the artifact)
+#                    the suggested locators and element masks (text in the log, JSON in the artifact); a summary per
+#                    dump (launch way, "[Administrator]" titles, mask counts) goes to the step summary (D5)
 #   4. baseline      every shot list on the old release, film it and write its guide (the published docs); the windows
 #                    of the app folder are watched meanwhile (titles, integrity, launch way, display affinity)
 #   5. check old     glasstake check against the same release: every video should stay unchanged (false positives)
@@ -58,6 +59,8 @@ jobs:
             lists: "word-wrap,find,dark-mode"
             # Click paths for `glasstake inspect` (";" between dumps; "-" = no clicks).
             inspect: "-;View;Search>Find...;Settings>Preferences..."
+            # Same state as the shot lists' setup (no config.xml, no updater\GUP.exe: Run 3 F32).
+            reset: samples\dogfood\notepadpp\reset.ps1
           - app: 7zip
             exe: 7zFM.exe
             kind: 7z
@@ -84,6 +87,8 @@ jobs:
             lists: "unlock,new-entry,generator"
             inspect: "-;Entries;Tools;Tools>Password Generator"
             reset: samples\dogfood\keepassxc\reset.ps1
+            # Dumps on an unlocked database (started with --pw-stdin, inspect attaches): the entry editor (P19, F36).
+            unlocked: "-;Entries>New Entry..."
     env:
       CLI: ${{ github.workspace }}\Glasstake.Cli\bin\Release\net9.0-windows10.0.19041.0\glasstake.exe
       GT: ${{ github.workspace }}\samples\dogfood\glasstake.ps1
@@ -161,7 +166,7 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          & samples\dogfood\inspect.ps1 -Release old -Clicks '${{ matrix.inspect }}' -Reset '${{ matrix.reset }}' -Helper '${{ matrix.helper }}' -HelperClick '${{ matrix.helperClick }}'
+          & samples\dogfood\inspect.ps1 -Release old -Clicks '${{ matrix.inspect }}' -Reset '${{ matrix.reset }}' -Helper '${{ matrix.helper }}' -HelperClick '${{ matrix.helperClick }}' -Unlocked '${{ matrix.unlocked }}'
 
       - name: KeePassXC's capture block (X1, P15)
         if: steps.pick.outputs.run == 'true' && matrix.app == 'keepassxc'
@@ -171,12 +176,19 @@ jobs:
           # KeePassXC asks Windows to exclude its windows from screen capture (Run 2 F28). Film one list as a user
           # would start it and watch the windows' display affinity: X1 should fail the step with a clear message if the
           # block took effect, and film normally if it did not.
+          # The step error goes to standard error; keep it in a log too (Continue: a stderr line must not stop the step).
+          $ErrorActionPreference = 'Continue'
           & samples\dogfood\watch-apps.ps1 -Start capture
-          & $env:GT film "$env:REGISTRY\unlock" --app $env:APP_EXE --args $env:APP_ARGS --export "$env:OUT\capture-probe\unlock.mp4"
+          New-Item -ItemType Directory -Force "$env:OUT\capture-probe" | Out-Null
+          & $env:CLI film "$env:REGISTRY\unlock" --app $env:APP_EXE --args $env:APP_ARGS --export "$env:OUT\capture-probe\unlock.mp4" 2>&1 | Tee-Object -FilePath "$env:OUT\capture-probe\film.log"
           $code = $LASTEXITCODE
           & samples\dogfood\watch-apps.ps1 -Stop capture
           Write-Host "film (capture block as shipped) exit $code"
-          "`nKeePassXC capture probe: film exit $code`n" >> $env:GITHUB_STEP_SUMMARY
+          # I4 (P20): the step error should name the command-line option that worked in Run 3.
+          $hint = Select-String -Path "$env:OUT\capture-probe\film.log" -Pattern 'excluded from screen capture' | Select-Object -First 1
+          $names = [bool](Select-String -Path "$env:OUT\capture-probe\film.log" -Pattern '--allow-screencapture' -SimpleMatch)
+          "`nKeePassXC capture probe: film exit $code; the message names --allow-screencapture: $names`n" >> $env:GITHUB_STEP_SUMMARY
+          if ($hint) { "> $($hint.Line.Trim())`n" >> $env:GITHUB_STEP_SUMMARY }
           # The rest of the job films the menus (U2 P14): if this release knows the option, allow capture for it, as a
           # user would before filming KeePassXC (the option name is looked up in the exe, never guessed at run time).
           $bytes = [IO.File]::ReadAllBytes($env:APP_EXE)
@@ -192,6 +204,13 @@ jobs:
         shell: pwsh
         run: |
           & samples\dogfood\masks-from-inspect.ps1 -Inspect "$env:OUT\inspect\old\helper-7zG.json" -ShotList "$env:REGISTRY\benchmark\shotlist.json" -Window Benchmark -Steps benchmark, running
+
+      - name: Generator mask suggestions against the hand masks (I4, P21)
+        if: steps.pick.outputs.run == 'true' && matrix.app == 'keepassxc'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          & samples\dogfood\masks-from-inspect.ps1 -Inspect "$env:OUT\inspect\old\4-Tools-Password-Generator.json" -ShotList "$env:REGISTRY\generator\shotlist.json" -Window KeePassXC -Steps generator, generated -Compare
 
       - name: Baseline, film and guide on the old release
         if: steps.pick.outputs.run == 'true'
@@ -231,6 +250,7 @@ jobs:
         run: |
           & $env:GT check $env:REGISTRY --app $env:APP_EXE --args $env:APP_ARGS --out "$env:OUT\check-old"
           Write-Host "check exit $LASTEXITCODE"
+          "`n### ${{ matrix.app }}: check against the same release (${{ matrix.old }}), exit $LASTEXITCODE`n" >> $env:GITHUB_STEP_SUMMARY
           & samples\dogfood\report.ps1 -Check "$env:OUT\check-old\check.json"
           exit 0
 
@@ -246,7 +266,7 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          & samples\dogfood\inspect.ps1 -Release new -Clicks '${{ matrix.inspect }}' -Reset '${{ matrix.reset }}' -Helper '${{ matrix.helper }}' -HelperClick '${{ matrix.helperClick }}'
+          & samples\dogfood\inspect.ps1 -Release new -Clicks '${{ matrix.inspect }}' -Reset '${{ matrix.reset }}' -Helper '${{ matrix.helper }}' -HelperClick '${{ matrix.helperClick }}' -Unlocked '${{ matrix.unlocked }}'
 
       - name: Check against the new release and re-shoot
         if: steps.pick.outputs.run == 'true'
@@ -255,6 +275,7 @@ jobs:
           & samples\dogfood\watch-apps.ps1 -Start new
           & $env:GT check $env:REGISTRY --app $env:APP_EXE --args $env:APP_ARGS --out "$env:OUT\check-new" --reshoot --state "$env:OUT\glasstake.state.json" --app-version '${{ matrix.new }}'
           Write-Host "check --reshoot exit $LASTEXITCODE"
+          "`n### ${{ matrix.app }}: check against the new release (${{ matrix.new }}) and re-shoot, exit $LASTEXITCODE`n" >> $env:GITHUB_STEP_SUMMARY
           & samples\dogfood\watch-apps.ps1 -Stop new
           & samples\dogfood\report.ps1 -Check "$env:OUT\check-new\check.json"
           exit 0
