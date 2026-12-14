@@ -34,13 +34,13 @@ public class InspectSampleTests
             Assert.StartsWith("Glasstake Sample", root.GetProperty("windows")[0].GetString());
 
             var export = elements.Single(s => s.TryGetProperty("automationId", out var id) && id.GetString() == "ExportButton");
-            Assert.Equal("""{"automationId":"ExportButton","controlType":"Button"}""", export.GetProperty("locator").GetRawText());
+            Assert.Equal("""{"automationId":"ExportButton","controlType":"Button"}""", Compact(export.GetProperty("locator")));
             Assert.True(export.GetProperty("finds").GetBoolean());
 
             //The dialog the menu opened: its elements name their window.
             var format = elements.Single(s => s.TryGetProperty("automationId", out var id) && id.GetString() == "FormatBox");
             Assert.Equal("Export", format.GetProperty("window").GetString());
-            Assert.Equal("""{"automationId":"FormatBox","controlType":"ComboBox","window":"Export"}""", format.GetProperty("locator").GetRawText());
+            Assert.Equal("""{"automationId":"FormatBox","controlType":"ComboBox","window":"Export"}""", Compact(format.GetProperty("locator")));
 
             var save = elements.Single(s => s.TryGetProperty("name", out var name) && name.GetString() == "Save" && s.GetProperty("controlType").GetString() == "Button");
             Assert.True(save.GetProperty("finds").GetBoolean());
@@ -97,6 +97,12 @@ public class InspectSampleTests
             KillStartedAfter(started);
         }
     }
+
+    /// <summary>
+    /// The locator as compact JSON: --json output is indented, the expectations are written on one line.
+    /// </summary>
+    private static string Compact(JsonElement element) =>
+        System.Text.Json.Nodes.JsonNode.Parse(element.GetRawText())!.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
     private static List<Process> StartedAfter(DateTime time) =>
         Process.GetProcessesByName("Glasstake.Direct.SampleApp").Where(w =>
