@@ -104,12 +104,14 @@ public static class CaptureRules
     }
 
     /// <summary>
-    /// Where an app lets the user allow capture again, for apps known to exclude their windows. Keyed by process name
-    /// without ".exe", lower case.
+    /// How an app lets the user allow capture again, for apps known to exclude their windows. Keyed by process name
+    /// without ".exe", lower case. KeePassXC (2.7+): the command-line option is what a run needs (dogfood F37, P20); its
+    /// View menu item "Allow Screen Capture" (2.7.5+) is not kept when the app restarts, so a run would not see it.
     /// </summary>
     private static readonly Dictionary<string, string> Settings = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["keepassxc"] = "KeePassXC can allow it: Settings > Security, \"Allow screen capture\"."
+        ["keepassxc"] = "KeePassXC allows it when started with the command-line option --allow-screencapture: add it to the shot list's app.arguments " +
+                        "(glasstake inspect: --args \"--allow-screencapture\"). Its menu item View > \"Allow Screen Capture\" is not kept after a restart."
     };
 
     /// <summary>
