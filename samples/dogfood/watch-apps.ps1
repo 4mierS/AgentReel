@@ -7,6 +7,11 @@
       Glasstake used the shell's token (ShellToken) or the shell as parent (ShellParent, parent process = explorer);
       it equals the elevated session of this (elevated) watcher when Glasstake lowered its own token (RestrictedToken);
       a High process was not lowered.
+      D6 (I5 P26): when the shell itself runs at High integrity, AppLauncher never uses it (neither ShellToken nor
+      ShellParent), and the shell's logon session can be the watcher's own; Run 4 then called a RestrictedToken app
+      "ShellToken". The rule now checks the shell's integrity first: a lowered app under a High shell is
+      RestrictedToken. Every row also carries the shell's integrity, and the summary names it. The CLI's own line
+      ("Started the app through …", in $OUT\cli.log) is the evidence; evidence.ps1 sets both side by side.
     - X1 (P15): each window's display affinity (0 none, 1 WDA_MONITOR, 0x11 WDA_EXCLUDEFROMCAPTURE).
 
     watch-apps.ps1 -Start <name>     starts the watcher as a background job (one per name)
@@ -140,6 +145,8 @@ if ($Start) {
       try {
         $shell = [DogfoodWindows]::ShellProcessId()
         $shellSession = if ($shell) { [DogfoodWindows]::LogonSession($shell) } else { -2 }
+        $shellIntegrity = if ($shell) { [DogfoodWindows]::Integrity($shell) } else { 'none' }
+        $shellHigh = $shellIntegrity -eq 'High' -or $shellIntegrity -eq 'System'
         $running = @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase) })
         foreach ($p in $running) {
           if ($processes.ContainsKey($p.Id)) { continue }
@@ -151,11 +158,13 @@ if ($Start) {
           $way =
             if ($parentPath -and $parentPath.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase)) { "child of $parent" }
             elseif ($integrity -eq 'High' -or $integrity -eq 'System') { 'elevated (not lowered)' }
+            elseif ($shellHigh -and $session -ge 0 -and $session -eq $self) { 'RestrictedToken (shell at High)' }
+            elseif ($shellHigh) { 'unknown (shell at High)' }
             elseif ($session -ge 0 -and $session -eq $shellSession -and $parent -eq 'explorer') { 'ShellParent' }
             elseif ($session -ge 0 -and $session -eq $shellSession) { 'ShellToken' }
             elseif ($session -ge 0 -and $session -eq $self) { 'RestrictedToken' }
             else { 'unknown' }
-          $processes[$p.Id] = [pscustomobject]@{ name = $p.ProcessName; integrity = $integrity; parent = "$parent ($parentId)"; way = $way }
+          $processes[$p.Id] = [pscustomobject]@{ name = $p.ProcessName; integrity = $integrity; parent = "$parent ($parentId)"; way = $way; shell = "explorer $shell $shellIntegrity" }
         }
         if ($running) {
           $ids = [Collections.Generic.HashSet[int]]::new()
@@ -167,7 +176,7 @@ if ($Start) {
             $info = $processes[[int]$w[0]]
             [pscustomobject]@{
               time = (Get-Date).ToString('HH:mm:ss.fff'); process = $info.name; pid = $w[0]; integrity = $info.integrity
-              way = $info.way; parent = $info.parent; class = $w[1]; title = $w[2]; affinity = $w[3]
+              way = $info.way; shell = $info.shell; parent = $info.parent; class = $w[1]; title = $w[2]; affinity = $w[3]
             } | Export-Csv $csv -Append -NoTypeInformation -Encoding utf8
           }
         }
@@ -197,13 +206,14 @@ if ($Stop) {
   $rows = @(Import-Csv $csv)
   if ($env:OUT) { Copy-Item $csv (Join-Path $env:OUT "windows-$Stop.csv") -Force }
   Write-Host "Windows of the app folder seen during $Stop ($($rows.Count)):"
-  $rows | Format-Table time, process, pid, integrity, way, parent, affinity, class, title -AutoSize -Wrap | Out-String -Width 250 | Write-Host
+  $rows | Format-Table time, process, pid, integrity, way, shell, parent, affinity, class, title -AutoSize -Wrap | Out-String -Width 250 | Write-Host
 
   $admin = @($rows | Where-Object { $_.title -match '\[Administrator\]' })
   $titled = @($rows | Where-Object { $_.title })
   $ways = ($rows | ForEach-Object { "$($_.process): $($_.way), $($_.integrity)" } | Select-Object -Unique) -join '; '
   $affinities = ($rows | Where-Object { $_.affinity -ne '0x0' } | ForEach-Object { "$($_.process) `"$($_.title)`" $($_.affinity)" } | Select-Object -Unique) -join '; '
-  $summary = "$Stop`: $($titled.Count) titled windows, $($admin.Count) with `"[Administrator]`". Launch: $ways. Display affinity set: $(if ($affinities) { $affinities } else { 'none' })."
+  $shells = ($rows | ForEach-Object { $_.shell } | Where-Object { $_ } | Select-Object -Unique) -join ', '
+  $summary = "$Stop`: $($titled.Count) titled windows, $($admin.Count) with `"[Administrator]`". Launch (watcher's reading): $ways; shell: $(if ($shells) { $shells } else { 'not recorded' }). Display affinity set: $(if ($affinities) { $affinities } else { 'none' })."
   Write-Host $summary
   if ($admin) { Write-Host "::warning::$($admin.Count) window title(s) say [Administrator] during $Stop`: $(($admin.title | Select-Object -Unique) -join ' | ')" }
   if ($env:GITHUB_STEP_SUMMARY) { "`n$summary`n" >> $env:GITHUB_STEP_SUMMARY }

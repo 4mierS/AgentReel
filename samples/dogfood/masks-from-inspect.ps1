@@ -40,7 +40,8 @@ Write-Host "Windows in the report: $($report.windows -join ' | '); $($all.Count)
 foreach ($mask in $skipped) { Write-Host ("not taken: {0} `"{1}`" in `"{2}`" ({3}; finds: {4})" -f $mask.controlType, $mask.value, $mask.window, $mask.reason, $mask.finds) }
 $optional = @($picked | Where-Object { $_.optional })
 $kinds = ($picked | Group-Object kind | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', '
-$line = "$(Split-Path (Split-Path $ShotList) -Leaf): $($all.Count) masks suggested, $($picked.Count) in `"$Window`" that find their element ($($optional.Count) optional; $kinds)"
+$allKinds = ($all | Group-Object { if ($_.optional) { "$($_.kind) (optional)" } else { $_.kind } } | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', '
+$line = "$(Split-Path (Split-Path $ShotList) -Leaf): $($all.Count) masks suggested ($allKinds), $($picked.Count) in `"$Window`" that find their element ($($optional.Count) optional; $kinds)"
 Write-Host $line
 if ($env:GITHUB_STEP_SUMMARY) { "`nMask suggestions, $line`n" >> $env:GITHUB_STEP_SUMMARY }
 
@@ -51,7 +52,10 @@ if ($Compare) {
   $suggestedIds = @($picked | ForEach-Object { $_.mask.element.automationId } | Where-Object { $_ } | Sort-Object -Unique)
   foreach ($mask in $picked) {
     $covered = $mask.mask.element.automationId -and ($handIds -contains $mask.mask.element.automationId)
-    Write-Host ("suggested {0,-11} {1,-9} `"{2}`" #{3}: {4}" -f $mask.controlType, $(if ($mask.optional) { 'optional' } else { $mask.kind }), $mask.value, $mask.automationId, $(if ($covered) { 'a hand mask covers it' } else { 'NOT in the shot list' }))
+    $text = "suggested {0,-11} {1,-20} `"{2}`" #{3}: {4}" -f $mask.controlType, "$($mask.kind)$(if ($mask.optional) { ', optional' })", $mask.value, $mask.automationId, $(if ($covered) { 'a hand mask covers it' } else { 'NOT in the shot list' })
+    Write-Host $text
+    # D6 (I5 P28): every suggestion with its kind in the step summary (the generated password should be one).
+    if ($env:GITHUB_STEP_SUMMARY) { "- $($text.Trim())`n" >> $env:GITHUB_STEP_SUMMARY }
   }
   $missed = @($handIds | Where-Object { $suggestedIds -notcontains $_ })
   foreach ($id in $missed) { Write-Host "hand mask not suggested: #$id" }

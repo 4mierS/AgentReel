@@ -436,3 +436,31 @@ reports Done but its page does not switch (F45, P25).
 
 After the run (owned files only, not re-run): KeePassXC new-entry's `title`/`url` locators from the editor inspect
 (F53) and `inspect.ps1`'s wait for the previous KeePassXC instance (F57). A KeePassXC-only dispatch would close P19.
+
+## Run 5 (D6): wave 8 on the real apps
+
+Fifth run with the same three apps (Notepad++ 8.6.9 → 8.7.9, 7-Zip 24.08 → 25.01, KeePassXC 2.7.9 → 2.7.10) after
+wave 8 (M3 list items that drive a page and stray Qt popup copies, I5 inspect launch reason and generated-value masks).
+One dispatch of `dogfood.yml`. Findings start at **F58**, follow-ups at **P29**.
+
+### What changed for the run
+
+- **Shot lists**: KeePassXC `new-entry` with D5's field locators from the editor inspect (`title` and `url` by automation
+  id), never played before this run. Everything else as in Run 4.
+- **CLI log** (`samples/dogfood/glasstake.ps1`): every call's standard output and standard error go to `$OUT\cli.log`
+  (still printed), so the lines the CLI writes to standard error only are kept: the launch way
+  (`glasstake: Started the app through …; earlier ways did not work: …`, I5 P26) and popup copies kept outside an open
+  popup (`glasstake: MenuItem … kept outside the open popup: …`, M3 P27).
+- **Watcher** (`samples/dogfood/watch-apps.ps1`): reads the shell's integrity first. Under a High shell AppLauncher
+  uses neither ShellToken nor ShellParent, and the shell's logon session can be the watcher's own, so Run 4's
+  "ShellToken" could have been RestrictedToken (I5's reading of F50). A lowered app under a High shell is now
+  "RestrictedToken (shell at High)"; every row and the summary name the shell and its integrity.
+- **Evidence** (`samples/dogfood/evidence.ps1`, new step at the end of each job): CLI launch lines next to inspect's
+  launch lines (P26), kept-copy lines and MenuItems listed twice per inspect dump with their bounds (P27), and every
+  click step's way (`clicked by …`, P25) per command.
+- **Report** (`samples/dogfood/report.ps1`): run.json's `via` per step, one line per checked video in the step summary.
+- **Masks** (`samples/dogfood/masks-from-inspect.ps1`): suggestions by kind (incl. `generated`) and each compared
+  suggestion with its kind in the step summary (I5 P28).
+- **Inspect**: Notepad++ gets a fifth dump `Settings>Preferences...>Dark Mode` (the radio buttons of the Dark Mode page
+  should be listed after M3's click).
+- **Product code**: none changed.
