@@ -495,8 +495,8 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
         if (string.IsNullOrWhiteSpace(app.Path) || !File.Exists(app.Path))
             throw new InvalidOperationException($"The app to launch was not found: '{app.Path}'.");
 
-        var process = Process.Start(new ProcessStartInfo(app.Path, app.Arguments ?? "") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(app.Path) })
-            ?? throw new InvalidOperationException($"'{app.Path}' did not start.");
+        //As a user would start it: medium integrity also when Glasstake runs elevated (opt-out: app.elevated, --elevated).
+        var process = Launch.AppLauncher.Start(app).Process;
 
         var uia = new Uia(process.Id);
         var watch = Stopwatch.StartNew();
