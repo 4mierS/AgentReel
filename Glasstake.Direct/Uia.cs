@@ -62,7 +62,8 @@ public sealed class Uia
     /// every program's windows, and one hung program (a suspended store app) adds seconds to every call.
     /// A Win32 popup menu (class <c>#32768</c>, control type Menu) is a top-level window of its own that UIA lists under
     /// the desktop, not under the menu item that opened it, so its items are only found when it is walked as well
-    /// (Notepad++, docs/dogfood.md F14).
+    /// (Notepad++, docs/dogfood.md F14). Qt shows a <c>QMenu</c> in a top-level window of its own as well
+    /// (<c>Qt5QWindowPopup…</c>, KeePassXC, F27): popups are told by their Win32 class too (<see cref="PopupWindows"/>).
     /// </remarks>
     public IReadOnlyList<AutomationElement> TopWindows()
     {
@@ -75,6 +76,9 @@ public sealed class Uia
             {
                 var window = AutomationElement.FromHandle(hwnd);
                 var type = window.Current.ControlType;
+
+                if (PopupWindows.IsPopupMenu(TypeName(type), Native.ClassOf(hwnd), window.Current.ClassName))
+                    type = ControlType.Menu;
 
                 if (type != ControlType.Window && type != ControlType.Menu)
                     continue;
@@ -108,11 +112,59 @@ public sealed class Uia
     {
         try
         {
-            return top.Current.ControlType == ControlType.Menu;
+            var current = top.Current;
+            return PopupWindows.IsPopupMenu(TypeName(current.ControlType), Native.ClassOf(new IntPtr(current.NativeWindowHandle)), current.ClassName);
         }
         catch (ElementNotAvailableException)
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// The visible top-level windows that tell why an element was not found, in one sentence: the app's own (with
+    /// their UIA control type), popup windows of any program, the foreground window, and the cursor position.
+    /// Never throws (it only adds to an error).
+    /// </summary>
+    public string DescribeWindows()
+    {
+        try
+        {
+            var foreground = Native.Foreground();
+            var windows = new List<TopLevelWindow>();
+
+            foreach (var hwnd in Native.TopLevelWindows(null))
+            {
+                var process = Native.ProcessIdOf(hwnd);
+                var ours = Owns(process);
+                var className = Native.ClassOf(hwnd);
+
+                if (!ours && hwnd != foreground && !PopupWindows.IsPopupClass(className))
+                    continue;
+
+                string? type = null;
+
+                //Only the app's own windows are asked through UI Automation: another program may hang.
+                if (ours)
+                {
+                    try
+                    {
+                        type = TypeName(AutomationElement.FromHandle(hwnd).Current.ControlType);
+                    }
+                    catch (Exception ex) when (ex is ElementNotAvailableException or ArgumentException or InvalidOperationException or COMException)
+                    {
+                        type = "(no UIA element)";
+                    }
+                }
+
+                windows.Add(new TopLevelWindow(className, type, process, Native.TitleOf(hwnd), ours, hwnd == foreground));
+            }
+
+            return PopupWindows.Describe(windows, Native.Cursor());
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return $"The windows could not be listed ({ex.GetType().Name}).";
         }
     }
 
@@ -377,6 +429,18 @@ public sealed class Uia
     /// </summary>
     private static bool ClickByPattern(AutomationElement element)
     {
+        //A menu item with a submenu opens it by Expand. Qt's menu bar items list Invoke as well, which runs the item's
+        //action and leaves its menu closed (KeePassXC, docs/dogfood.md F27), so for menu items Expand comes first.
+        if (OpensSubmenu(element) is { } submenu)
+        {
+            if (submenu.Current.ExpandCollapseState == ExpandCollapseState.Expanded)
+                Call(submenu.Collapse);
+            else
+                Call(submenu.Expand);
+
+            return true;
+        }
+
         if (element.TryGetCurrentPattern(InvokePattern.Pattern, out var invoke))
         {
             Call(((InvokePattern)invoke).Invoke);
@@ -409,6 +473,18 @@ public sealed class Uia
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// The Expand pattern of a menu item that has a submenu (not a leaf); null for other elements.
+    /// </summary>
+    private static ExpandCollapsePattern? OpensSubmenu(AutomationElement element)
+    {
+        if (element.Current.ControlType != ControlType.MenuItem || !element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var expand))
+            return null;
+
+        var pattern = (ExpandCollapsePattern)expand;
+        return pattern.Current.ExpandCollapseState == ExpandCollapseState.LeafNode ? null : pattern;
     }
 
     /// <summary>
@@ -574,7 +650,7 @@ public sealed class Uia
     /// <summary>
     /// Real mouse clicks, only when the point lies on a window of this app, so a click never lands in another program.
     /// </summary>
-    private void ClickWithMouse(LiveElement live, int clicks)
+    internal void ClickWithMouse(LiveElement live, int clicks)
     {
         var bounds = live.ScreenBox ?? live.Element.Current.BoundingRectangle;
 
@@ -618,6 +694,13 @@ internal static partial class Native
     private const int InputKeyboard = 1;
     private const uint MouseLeftDown = 0x0002;
     private const uint MouseLeftUp = 0x0004;
+    private const uint MouseMove = 0x0001;
+    private const uint MouseAbsolute = 0x8000;
+    private const uint MouseVirtualDesk = 0x4000;
+    private const int SmXVirtualScreen = 76;
+    private const int SmYVirtualScreen = 77;
+    private const int SmCxVirtualScreen = 78;
+    private const int SmCyVirtualScreen = 79;
     private const uint KeyUp = 0x0002;
     private const uint GaRoot = 2;
     private const int SwRestore = 9;
@@ -677,6 +760,9 @@ internal static partial class Native
 
     [LibraryImport("user32.dll")]
     private static partial IntPtr WindowFromPoint(Point point);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetSystemMetrics(int index);
 
     [LibraryImport("user32.dll")]
     private static partial IntPtr GetAncestor(IntPtr hwnd, uint flags);
@@ -823,6 +909,13 @@ internal static partial class Native
         return (int)id;
     }
 
+    public static IntPtr Foreground() => GetForegroundWindow();
+
+    /// <summary>
+    /// Where the cursor is now; null when it cannot be read (a secure desktop).
+    /// </summary>
+    public static (int X, int Y)? Cursor() => GetCursorPos(out var point) ? (point.X, point.Y) : null;
+
     public static int ForegroundProcessId()
     {
         GetWindowThreadProcessId(GetForegroundWindow(), out var id);
@@ -843,9 +936,18 @@ internal static partial class Native
     /// <summary>
     /// Clicks at a screen point and puts the cursor back where it was.
     /// </summary>
+    /// <remarks>
+    /// The button events carry no position: the system clicks where the cursor is when it takes them from the input
+    /// queue, which can be well after <c>SendInput</c> returns (every low-level mouse hook, such as the run's own
+    /// <see cref="InputWatch"/>, sees each event first). So the cursor goes back by a move in the same batch, after the
+    /// button events, and not by <c>SetCursorPos</c> a moment later: that moved the cursor away before the events were
+    /// taken, so the click landed at the old place, or the release outside the menu the press had just opened, which
+    /// closes it again (Notepad++'s menu bar in a shot list run, while <c>glasstake inspect</c>, without the hook,
+    /// worked: docs/dogfood.md F23, P11).
+    /// </remarks>
     public static void Click(int x, int y, int clicks)
     {
-        GetCursorPos(out var before);
+        var restore = GetCursorPos(out var before) && (before.X != x || before.Y != y);
         SetCursorPos(x, y);
 
         var inputs = new List<Input>();
@@ -856,9 +958,26 @@ internal static partial class Native
             inputs.Add(Mouse(MouseLeftUp));
         }
 
+        var screen = (X: GetSystemMetrics(SmXVirtualScreen), Y: GetSystemMetrics(SmYVirtualScreen), Width: GetSystemMetrics(SmCxVirtualScreen), Height: GetSystemMetrics(SmCyVirtualScreen));
+
+        if (restore && screen.Width > 1 && screen.Height > 1)
+        {
+            var (dx, dy) = Absolute(before.X, before.Y, screen.X, screen.Y, screen.Width, screen.Height);
+            inputs.Add(new Input { Type = InputMouse, Data = new InputUnion { Mouse = new MouseInput { Dx = dx, Dy = dy, Flags = MouseMove | MouseAbsolute | MouseVirtualDesk } } });
+        }
+
         SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<Input>());
-        Thread.Sleep(50);
-        SetCursorPos(before.X, before.Y);
+    }
+
+    /// <summary>
+    /// A screen point as the normalized coordinates of an absolute <c>SendInput</c> move over the virtual desktop
+    /// (0..65535 from its left/top edge to its right/bottom pixel).
+    /// </summary>
+    internal static (int Dx, int Dy) Absolute(int x, int y, int left, int top, int width, int height)
+    {
+        static int Scale(int value, int origin, int size) => (int)Math.Round(Math.Clamp(value - origin, 0, size - 1) * 65535.0 / (size - 1));
+
+        return (Scale(x, left, width), Scale(y, top, height));
     }
 
     private static Input Mouse(uint flags) => new() { Type = InputMouse, Data = new InputUnion { Mouse = new MouseInput { Flags = flags } } };
