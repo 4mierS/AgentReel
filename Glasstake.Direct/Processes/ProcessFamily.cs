@@ -21,7 +21,7 @@ public sealed class ProcessFamily
     private readonly Dictionary<int, ProcessInfo> _known = [];
     private ProcessInfo? _root;
     private IReadOnlyList<int> _ids;
-    private long _refreshedAt = long.MinValue;
+    private long? _refreshedAt;
 
     public ProcessFamily(int rootId)
     {
@@ -38,7 +38,8 @@ public sealed class ProcessFamily
     {
         lock (_lock)
         {
-            if (Environment.TickCount64 - _refreshedAt >= RefreshMs)
+            //Never read yet, or read too long ago. (A long.MinValue start would overflow the subtraction.)
+            if (_refreshedAt is not { } last || Environment.TickCount64 - last >= RefreshMs)
                 Refresh();
 
             return _ids;
