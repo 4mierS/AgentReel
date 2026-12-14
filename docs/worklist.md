@@ -78,6 +78,18 @@ Source: `docs/dogfood.md` "Run 2" (F19–F30, P11–P16) and `docs/progress/D3.m
 
 D4, the third dogfood run: merged #33 (run 49354571613). Follow-ups P17–P23 in `docs/dogfood.md`.
 
+## Wave 7 (running): dogfood run 3 follow-ups
+
+Source: `docs/dogfood.md` "Run 3" (F31–F40, P17–P23) and `docs/progress/D4.md`.
+
+| Id | Task | Owns | Status |
+|---|---|---|---|
+| M2 | Matching in open menus and waits: P18 stray copies of popup items (popup-relative bounds outside the popup, F34) dropped from the walk or never preferred, also for automation-id matches; P19 Qt leaf items in an open `QMenu` (KeePassXC Entries > New Entry…, F36): check the action happened (popup closed / window changed), else fall back to the guarded mouse click; P23 `waitFor`/`expect` accept no fuzzy name below a high threshold (F40). | `Glasstake.Direct/Uia.cs`, `Glasstake.Direct/LocatorMatcher.cs`, `Glasstake.Direct/ShotPlayer.cs` (step/find/wait code) | open |
+| I4 | Inspect polish: P17 `glasstake inspect`/MCP `inspect_app` launch through `AppLauncher` (non-elevated like a run, F31); P21 mask suggestions skip option-list/combo items, add "bit"/"bits", consider value-dependent labels (F38); P20 X1's KeePassXC hint names `--allow-screencapture` (F37). | `Glasstake.Direct/Inspect/`, `Glasstake.Cli/InspectCommand.cs`, `inspect_app` in `Glasstake.Mcp`, the hint text in `Glasstake.Direct/Capture/` | open |
+| V2 | P22 visual drift ignores the text caret (a 1–2 px wide vertical difference in an edit/document element, F39), e.g. by hiding the caret before the step frame or masking focused edits' caret column; investigate F39's second area. | `Glasstake.Direct/Visual/` (and the frame hook in `WindowFrames.cs`) | open |
+
+After wave 7: D5, the fourth dogfood run (Notepad++ menus with the updater removed, KeePassXC new entry, caret, inspect non-elevated), one run only.
+
 ## Later
 
 Text guide in German with translated captions; one Glasstake link that always serves the newest take; upload adapters (YouTube, help centers); Git LFS for large videos; a hosted Glasstake runner; FCPXML export for real editing in other editors.
