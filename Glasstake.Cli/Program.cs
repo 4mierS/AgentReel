@@ -95,6 +95,7 @@ public static class Program
     {
         if (args.Length >= 1 && args[0].Equals("publish", StringComparison.OrdinalIgnoreCase)) return await PublishCommand.RunAsync(args[1..]);
         if (args.Length >= 1 && args[0].Equals("connect", StringComparison.OrdinalIgnoreCase)) return ConnectCommand.Run(args[1..]);
+        if (args.Length >= 1 && args[0].Equals("inspect", StringComparison.OrdinalIgnoreCase)) return await InspectCommand.RunAsync(args[1..]);
         if (args.Length >= 1 && args[0].ToLowerInvariant() is "approve" or "reject" or "status") return ApprovalCommand.Run(args[0].ToLowerInvariant(), args[1..]);
         if (args.Length >= 1 && args[0].Equals("check", StringComparison.OrdinalIgnoreCase))
         {
