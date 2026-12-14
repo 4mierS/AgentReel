@@ -253,8 +253,51 @@ public sealed class Uia
                 break;
         }
 
-        return list;
+        return WithoutStrayCopies(list);
     }
+
+    /// <summary>
+    /// Drops the stray copies of an open popup menu's items (<see cref="PopupItems.StrayCopies"/>, docs/dogfood.md F34):
+    /// UIA lists them again outside the popup with popup-relative bounds, and a click on such a copy does nothing.
+    /// </summary>
+    private static List<LiveElement> WithoutStrayCopies(List<LiveElement> list)
+    {
+        var windows = new Dictionary<AutomationElement, Box>(ReferenceEqualityComparer.Instance);
+        var popups = new List<Box>();
+
+        foreach (var top in list.Select(s => s.TopWindow).Distinct(ReferenceEqualityComparer.Instance).Cast<AutomationElement>())
+        {
+            try
+            {
+                var box = ScreenBox(top.Current.BoundingRectangle);
+                windows[top] = box;
+
+                if (IsPopupMenu(top) && !box.IsEmpty)
+                    popups.Add(box);
+            }
+            catch (ElementNotAvailableException)
+            {
+                windows[top] = default;
+            }
+        }
+
+        if (popups.Count == 0)
+            return list;
+
+        //Info.Bounds are relative to the element's top-level window: back to the screen.
+        var walked = list.Select(s =>
+        {
+            var window = windows[s.TopWindow];
+            var bounds = s.Info.Bounds;
+            return new WalkedItem(s.Info, bounds.IsEmpty ? default : bounds with { X = bounds.X + window.X, Y = bounds.Y + window.Y }, window);
+        }).ToList();
+
+        var stray = PopupItems.StrayCopies(walked, popups);
+        return stray.Count == 0 ? list : list.Where((_, i) => !stray.Contains(i)).ToList();
+    }
+
+    private static Box ScreenBox(Rect rect) =>
+        rect.IsEmpty || double.IsInfinity(rect.Width) ? default : new Box((int)Math.Round(rect.X), (int)Math.Round(rect.Y), (int)Math.Round(rect.Width), (int)Math.Round(rect.Height));
 
     private static void Walk(TreeWalker walker, AutomationElement parent, AutomationElement top, string title, Rect origin, List<string> path, int depth, List<LiveElement> list, CacheRequest cache)
     {
@@ -347,7 +390,10 @@ public sealed class Uia
     /// Finds the element that fits the locator best, retrying until it appears or the timeout ends. Then, if
     /// <paramref name="cropRoot"/> is given and the locator has a baseline crop, looks for its picture (<see cref="Vision"/>).
     /// </summary>
-    public async Task<(LiveElement? Element, Match? Match)> FindAsync(Locator locator, int timeoutMs, CancellationToken token, string? cropRoot = null)
+    /// <param name="exactName">For steps that wait for or expect something: names must fit near-exactly
+    /// (<see cref="LocatorMatcher.ExactNameThreshold"/>), and no picture stands in for the element (a baseline taken from
+    /// a wrong fuzzy match would show the wrong element, docs/dogfood.md F40).</param>
+    public async Task<(LiveElement? Element, Match? Match)> FindAsync(Locator locator, int timeoutMs, CancellationToken token, string? cropRoot = null, bool exactName = false)
     {
         var watch = Stopwatch.StartNew();
         var nudged = 0L;
@@ -355,7 +401,7 @@ public sealed class Uia
         while (true)
         {
             var elements = Elements();
-            var match = LocatorMatcher.Best(locator, elements.Select(s => s.Info));
+            var match = LocatorMatcher.Best(locator, elements.Select(s => s.Info), exactName);
 
             //Offscreen duplicates (virtualized list items) lose to the visible one with the same score, which comes first.
             if (match != null)
@@ -371,7 +417,7 @@ public sealed class Uia
 
             if (watch.ElapsedMilliseconds >= timeoutMs)
             {
-                if (cropRoot != null && Vision.Find(this, locator, cropRoot, elements) is { } seen)
+                if (cropRoot != null && !exactName && Vision.Find(this, locator, cropRoot, elements) is { } seen)
                     return seen;
 
                 return (null, null);
@@ -411,10 +457,19 @@ public sealed class Uia
 
         //Some providers refuse a pattern they list ("Operation cannot be performed"): Notepad++'s menu bar items
         //refuse Expand. A real click on the element does what a user does (guarded: only onto this app's window).
+        var menu = MenuStateBefore(live);
+
         try
         {
-            if (ClickByPattern(element))
+            if (ClickByPattern(element, out var invoked))
+            {
+                //A leaf of an open popup menu can report Invoke done and do nothing (Qt, KeePassXC's New Entry…,
+                //docs/dogfood.md F36): the popup stays open. Then a real click on the item does what a user does.
+                if (invoked && menu != null && !MenuActionHappened(menu.Value))
+                    ClickWithMouseIfThere(live);
+
                 return;
+            }
         }
         catch (InvalidOperationException ex) when (ex is not ElementNotEnabledException)
         {
@@ -425,10 +480,81 @@ public sealed class Uia
     }
 
     /// <summary>
+    /// How long a click on a popup menu item may take to close the menu (or open a window) before it counts as not taken.
+    /// </summary>
+    private const int MenuActionWaitMs = 1000;
+
+    /// <summary>
+    /// For a menu item in an open popup menu window: the popup's handle, the foreground window and the app's top-level
+    /// windows before the click; null for any other element.
+    /// </summary>
+    private (IntPtr Popup, IntPtr Foreground, HashSet<IntPtr> Windows)? MenuStateBefore(LiveElement live)
+    {
+        try
+        {
+            if (live.Info.ControlType != "MenuItem" || !IsPopupMenu(live.TopWindow))
+                return null;
+
+            var popup = new IntPtr(live.TopWindow.Current.NativeWindowHandle);
+
+            if (popup == IntPtr.Zero)
+                return null;
+
+            return (popup, Native.Foreground(), Native.TopLevelWindowsOf(ProcessIds).ToHashSet());
+        }
+        catch (ElementNotAvailableException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Waits up to <see cref="MenuActionWaitMs"/> for the popup to close, the foreground window to change or a new
+    /// window of the app to show (<see cref="PopupItems.ActionHappened"/>).
+    /// </summary>
+    private bool MenuActionHappened((IntPtr Popup, IntPtr Foreground, HashSet<IntPtr> Windows) before)
+    {
+        var watch = Stopwatch.StartNew();
+
+        while (true)
+        {
+            var popupShown = Native.IsShown(before.Popup);
+            var foregroundChanged = Native.Foreground() != before.Foreground;
+            var newWindow = Native.TopLevelWindowsOf(ProcessIds).Any(a => !before.Windows.Contains(a) && !PopupWindows.IsPopupClass(Native.ClassOf(a)));
+
+            if (PopupItems.ActionHappened(popupShown, foregroundChanged, newWindow) || watch.ElapsedMilliseconds >= MenuActionWaitMs)
+                return PopupItems.ActionHappened(popupShown, foregroundChanged, newWindow);
+
+            Thread.Sleep(50);
+        }
+    }
+
+    /// <summary>
+    /// The guarded mouse click on a menu item that may have gone meanwhile (the menu closed late): then nothing is left
+    /// to click.
+    /// </summary>
+    private void ClickWithMouseIfThere(LiveElement live)
+    {
+        try
+        {
+            if (live.Element.Current.IsOffscreen)
+                return;
+
+            ClickWithMouse(live, 1);
+        }
+        catch (ElementNotAvailableException)
+        {
+            //The menu closed after all.
+        }
+    }
+
+    /// <summary>
     /// Clicks through the element's first fitting pattern; false when it has none.
     /// </summary>
-    private static bool ClickByPattern(AutomationElement element)
+    private static bool ClickByPattern(AutomationElement element, out bool invoked)
     {
+        invoked = false;
+
         //A menu item with a submenu opens it by Expand. Qt's menu bar items list Invoke as well, which runs the item's
         //action and leaves its menu closed (KeePassXC, docs/dogfood.md F27), so for menu items Expand comes first.
         if (OpensSubmenu(element) is { } submenu)
@@ -444,6 +570,7 @@ public sealed class Uia
         if (element.TryGetCurrentPattern(InvokePattern.Pattern, out var invoke))
         {
             Call(((InvokePattern)invoke).Invoke);
+            invoked = true;
             return true;
         }
 
@@ -910,6 +1037,11 @@ internal static partial class Native
     }
 
     public static IntPtr Foreground() => GetForegroundWindow();
+
+    /// <summary>
+    /// True while the window exists and is visible (a closed popup menu is hidden or destroyed).
+    /// </summary>
+    public static bool IsShown(IntPtr hwnd) => IsWindowVisible(hwnd);
 
     /// <summary>
     /// Where the cursor is now; null when it cannot be read (a secure desktop).

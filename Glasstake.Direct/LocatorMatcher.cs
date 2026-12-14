@@ -63,6 +63,13 @@ public static class LocatorMatcher
     public const double FuzzyThreshold = 0.6;
 
     /// <summary>
+    /// Name similarity (0..1) a <c>waitFor</c> or <c>expect</c> needs when the name does not fit exactly: near-exact
+    /// only ("Example bank." for "Example bank"). Such a step checks that something happened, and a fuzzy match turns
+    /// "Example bank" into the "Example mail" that was there all along (docs/dogfood.md F40, P23).
+    /// </summary>
+    public const double ExactNameThreshold = 0.9;
+
+    /// <summary>
     /// Pixels an element may shift or grow before it counts as moved (layout rounding, DPI).
     /// </summary>
     public const int MoveTolerance = 4;
@@ -151,12 +158,19 @@ public static class LocatorMatcher
     /// <summary>
     /// The best candidate at or above <see cref="FoundThreshold"/>, null if none.
     /// </summary>
-    public static Match? Best(Locator locator, IEnumerable<ElementInfo> candidates)
+    /// <param name="locator">What to find.</param>
+    /// <param name="candidates">The live elements.</param>
+    /// <param name="exactName">For a step that waits for or expects something: a name that does not fit exactly must be
+    /// at least <see cref="ExactNameThreshold"/> similar (see <see cref="NameNearExact"/>).</param>
+    public static Match? Best(Locator locator, IEnumerable<ElementInfo> candidates, bool exactName = false)
     {
         Match? best = null;
 
         foreach (var candidate in candidates)
         {
+            if (exactName && !NameNearExact(locator, candidate))
+                continue;
+
             var score = Score(locator, candidate);
 
             if (score >= FoundThreshold && (best == null || score > best.Score))
@@ -164,6 +178,43 @@ public static class LocatorMatcher
         }
 
         return best ?? OnlyOfType(locator, candidates);
+    }
+
+    /// <summary>
+    /// True when the element's name fits the locator's exactly or near-exactly (<see cref="ExactNameThreshold"/>), when
+    /// the automation id decides (same id, not a Win32 menu position), or when the locator names nothing to compare.
+    /// </summary>
+    public static bool NameNearExact(Locator locator, ElementInfo element)
+    {
+        var effective = Effective(locator);
+
+        if (string.IsNullOrEmpty(effective.Name))
+            return true;
+
+        if (KindOf(locator, element) is not (MatchKind.FuzzyName or MatchKind.MenuItemId))
+            return true;
+
+        return Similarity(effective.Name, element.Name) >= ExactNameThreshold;
+    }
+
+    /// <summary>
+    /// The element a match without <c>exactName</c> would have taken although its name is not near-exact: for the error
+    /// of a <c>waitFor</c> or <c>expect</c> that found nothing. Null when there is no such element.
+    /// </summary>
+    public static Match? NearMiss(Locator locator, IEnumerable<ElementInfo> candidates)
+    {
+        var loose = Best(locator, candidates);
+        return loose != null && !NameNearExact(locator, loose.Element) ? loose : null;
+    }
+
+    /// <summary>
+    /// The sentence for <see cref="NearMiss"/>, e.g. <c>The closest was ListItem "Example mail" (name 75 % similar),
+    /// not taken: a waitFor or expect needs the exact name.</c>
+    /// </summary>
+    public static string DescribeNearMiss(Locator locator, Match nearMiss)
+    {
+        var similarity = Similarity(Effective(locator).Name, nearMiss.Element.Name);
+        return $"The closest was {nearMiss.Element.ControlType} \"{nearMiss.Element.Name}\" (name {similarity * 100:0} % similar), not taken: a waitFor or expect needs the exact name.";
     }
 
     /// <summary>
