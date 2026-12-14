@@ -9,6 +9,10 @@
   true change between releases (F21). An author would confirm each suggestion; this script stands in for that by taking
   the suggestions whose locator finds the element and printing them, so the run's log shows what was masked.
 
+  -Compare (D5, KeePassXC generator): nothing is written. The suggestions for the window are set against the masks the
+  shot list already has (made by hand after Run 3, F38): which suggestions a hand mask covers, which it does not, and
+  which hand masks inspect did not suggest. Counts go to the step summary either way (I4 P21: suggestions vs. useful).
+
   Uses the environment of dogfood.yml: GT (the CLI wrapper). The masks are written into the shot list of this checkout
   before the baseline (and uploaded with it).
 #>
@@ -16,7 +20,8 @@ param(
   [Parameter(Mandatory)] [string] $Inspect,
   [Parameter(Mandatory)] [string] $ShotList,
   [Parameter(Mandatory)] [string] $Window,
-  [Parameter(Mandatory)] [string[]] $Steps
+  [Parameter(Mandatory)] [string[]] $Steps,
+  [switch] $Compare
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,6 +38,29 @@ $picked = @($all | Where-Object { $_.finds -and $_.window -like "*$Window*" })
 $skipped = @($all | Where-Object { -not ($_.finds -and $_.window -like "*$Window*") })
 Write-Host "Windows in the report: $($report.windows -join ' | '); $($all.Count) masks suggested, $($picked.Count) in `"$Window`" with a locator that finds them."
 foreach ($mask in $skipped) { Write-Host ("not taken: {0} `"{1}`" in `"{2}`" ({3}; finds: {4})" -f $mask.controlType, $mask.value, $mask.window, $mask.reason, $mask.finds) }
+$optional = @($picked | Where-Object { $_.optional })
+$kinds = ($picked | Group-Object kind | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', '
+$line = "$(Split-Path (Split-Path $ShotList) -Leaf): $($all.Count) masks suggested, $($picked.Count) in `"$Window`" that find their element ($($optional.Count) optional; $kinds)"
+Write-Host $line
+if ($env:GITHUB_STEP_SUMMARY) { "`nMask suggestions, $line`n" >> $env:GITHUB_STEP_SUMMARY }
+
+if ($Compare) {
+  $list = Get-Content $ShotList -Raw | ConvertFrom-Json
+  $hand = @($list.masks | Where-Object { $_.element -and $_.step -in $Steps })
+  $handIds = @($hand | ForEach-Object { $_.element.automationId } | Where-Object { $_ } | Sort-Object -Unique)
+  $suggestedIds = @($picked | ForEach-Object { $_.mask.element.automationId } | Where-Object { $_ } | Sort-Object -Unique)
+  foreach ($mask in $picked) {
+    $covered = $mask.mask.element.automationId -and ($handIds -contains $mask.mask.element.automationId)
+    Write-Host ("suggested {0,-11} {1,-9} `"{2}`" #{3}: {4}" -f $mask.controlType, $(if ($mask.optional) { 'optional' } else { $mask.kind }), $mask.value, $mask.automationId, $(if ($covered) { 'a hand mask covers it' } else { 'NOT in the shot list' }))
+  }
+  $missed = @($handIds | Where-Object { $suggestedIds -notcontains $_ })
+  foreach ($id in $missed) { Write-Host "hand mask not suggested: #$id" }
+  $both = @($handIds | Where-Object { $suggestedIds -contains $_ }).Count
+  $compareLine = "compare with the shot list: $($handIds.Count) hand-masked elements, $both of them suggested, $($missed.Count) not suggested; $(@($suggestedIds | Where-Object { $handIds -notcontains $_ }).Count) suggestions without a hand mask"
+  Write-Host $compareLine
+  if ($env:GITHUB_STEP_SUMMARY) { "$compareLine`n" >> $env:GITHUB_STEP_SUMMARY }
+  return
+}
 
 if ($picked.Count -eq 0) { Write-Host "::warning::No changing values suggested in `"$Window`"; no masks added."; return }
 
