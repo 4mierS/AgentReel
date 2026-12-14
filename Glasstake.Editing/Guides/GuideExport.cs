@@ -60,6 +60,11 @@ public static class GuideExport
         if (source.Frames.Count == 0)
             throw new InvalidOperationException("The recording has no frames.");
 
+        //A guide of a broken take shows something else than the shot list says: only when forced, and then it says so.
+        if (source.Take.Failed && !options.AllowFailed)
+            throw new FailedTakeException(FailedTakeException.Describe("No guide was written", source.Take) +
+                                          " Fix the shot list and film it again, or force the guide (--allow-failed / allowFailed): it then starts with a warning.", source.Take);
+
         var guide = Guide.Plan(source.List, source.Take, source.Edits, options, source.DraftGoal);
         var clock = new TakeClock(source.Take, source.Frames, source.Sources);
 

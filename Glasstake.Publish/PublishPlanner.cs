@@ -41,6 +41,17 @@ public static class PublishPlanner
     public const string GuideImages = "images";
 
     /// <summary>
+    /// The comment line that marks a guide.md written from a take whose steps failed (forced with --allow-failed), as
+    /// Glasstake.Editing's <c>Guide.FailedTakeMarker</c> writes it; the failed step ids follow it.
+    /// </summary>
+    public const string FailedTakeMarker = "<!-- Glasstake: failed take; steps that did not play: ";
+
+    /// <summary>
+    /// The start of the reason a video is skipped for, when its guide was made from a failed take.
+    /// </summary>
+    public const string FailedTakeSkip = "the guide was made from a take whose steps failed";
+
+    /// <summary>
     /// One video's entry in check.json (only what publishing needs).
     /// </summary>
     /// <param name="Guide">reshoot.guide.path: the guide.md the check wrote, relative to the check folder.</param>
@@ -162,7 +173,8 @@ public static class PublishPlanner
     /// The plan for one video. <paramref name="check"/> is its check.json entry (null when there is none) and
     /// <paramref name="checkFolder"/> the folder relative export paths are taken from.
     /// </summary>
-    public static PublishPlan Plan(PublishVideo video, CheckEntry? check, string? checkFolder, PublishSources? sources = null, bool acceptPrivacy = false, bool dryRun = false, Func<string, string?>? environment = null)
+    /// <param name="allowFailed">Publish a guide that was forced from a failed take (it shows a warning).</param>
+    public static PublishPlan Plan(PublishVideo video, CheckEntry? check, string? checkFolder, PublishSources? sources = null, bool acceptPrivacy = false, bool dryRun = false, Func<string, string?>? environment = null, bool allowFailed = false)
     {
         sources ??= new PublishSources();
         var settings = Settings(video);
@@ -211,6 +223,17 @@ public static class PublishPlanner
         if (guide != null && !File.Exists(Path.Combine(guide, GuideFile)))
             return Skip($"'{guide}' has no {GuideFile}.");
 
+        //A guide of a broken take (written only when forced) shows something else than the shot list says.
+        if (guide != null && FailedSteps(File.ReadAllText(Path.Combine(guide, GuideFile))) is { } failed)
+        {
+            var steps = $"step{(failed.Count == 1 ? "" : "s")} {string.Join(", ", failed.Select(s => $"\"{s}\""))}";
+
+            if (!allowFailed)
+                return Skip($"{FailedTakeSkip} ({steps} did not play; '{Path.Combine(guide, GuideFile)}'). Fix the shot list and film it again, or publish it anyway with --allow-failed / allowFailed.");
+
+            warnings.Add($"The guide was made from a take whose {steps} did not play; it is published with its warning (allowed).");
+        }
+
         var files = new List<PublishFile>();
         var owned = new List<string>();
 
@@ -258,6 +281,24 @@ public static class PublishPlanner
             else
                 files.Add(new PublishFile(source, destination));
         }
+    }
+
+    /// <summary>
+    /// The failed step ids of a guide.md made from a failed take (its <see cref="FailedTakeMarker"/> line), or null.
+    /// </summary>
+    public static IReadOnlyList<string>? FailedSteps(string markdown)
+    {
+        foreach (var line in markdown.Split('\n'))
+        {
+            if (!line.StartsWith(FailedTakeMarker, StringComparison.Ordinal))
+                continue;
+
+            var ids = line[FailedTakeMarker.Length..];
+            var end = ids.IndexOf(" -->", StringComparison.Ordinal);
+            return (end < 0 ? ids : ids[..end]).Split(", ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        }
+
+        return null;
     }
 
     /// <summary>

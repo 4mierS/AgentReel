@@ -122,16 +122,22 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
     {
         var list = Load(name);
         var (relative, runFolder) = _store.NewRunFolder(list.Name);
-        var cropFolder = baseline ? _store.ResetBaseline(list.Name) : runFolder;
+        //A baseline is recorded next to the current one first, which stays when this run records nothing.
+        var cropFolder = baseline ? BaselineCoverage.NewFolder(_store.FolderOf(list.Name)) : runFolder;
 
         //A baseline also keeps one frame of the window per step (baseline/steps/), for check_drift's visual compare.
         var player = new ShotPlayer(new ShotRunOptions { StepDelayMs = Math.Clamp(stepDelayMs, 0, 5000), CropFolder = cropFolder, CloseAppAtEnd = !keepAppOpen, ShotListFolder = baseline ? null : _store.FolderOf(list.Name), StepFramesFolder = baseline ? cropFolder : null, FitWindow = fitWindow });
         var run = await player.RunAsync(list, token: cancellationToken);
 
-        if (baseline)
+        var coverage = baseline ? BaselineCoverage.Of(list, run) : null;
+
+        if (coverage != null)
         {
-            var updated = ShotAuthor.WithBaseline(list, run, ShotListStore.BaselineFolder);
-            _store.Save(updated);
+            BaselineCoverage.Finish(_store.FolderOf(list.Name), cropFolder, keep: !coverage.None);
+
+            if (!coverage.None)
+                _store.Save(ShotAuthor.WithBaseline(list, run, ShotListStore.BaselineFolder));
+
             Directory.Delete(runFolder, true);
         }
         else
@@ -144,8 +150,8 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         var text = new StringBuilder();
         text.Append(CultureInfo.InvariantCulture, $"\"{list.Name}\": {(run.Succeeded ? "all steps played" : "stopped at a failed step")} in {run.DurationMs / 1000.0:0.0} s.");
 
-        if (baseline)
-            text.Append(run.Succeeded ? " Baseline saved; check_drift compares new builds with it." : " Baseline saved for the steps that played; fix the failed step and run again.");
+        if (coverage != null)
+            text.Append(' ').Append(coverage.Describe()).Append(coverage.None ? "" : " check_drift compares new builds with it.");
         else
             text.Append(CultureInfo.InvariantCulture, $" Crops in {Path.Combine(_store.FolderOf(list.Name), relative)}.");
 
