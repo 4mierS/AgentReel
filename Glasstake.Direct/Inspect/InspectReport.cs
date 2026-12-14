@@ -69,12 +69,13 @@ public static partial class Inspector
     public static InspectReport Build(int processId, string? processName, IReadOnlyList<InspectedElement> elements, IReadOnlyList<string>? clicked = null, int? depth = null)
     {
         var infos = elements.Select(s => s.Info).ToList();
-        var main = infos.FirstOrDefault()?.WindowTitle;
-        var windows = infos.Select(s => s.WindowTitle).Distinct(StringComparer.Ordinal).ToList();
+        var main = MainWindow(infos);
+        var windows = infos.Select(s => s.WindowTitle).Distinct(StringComparer.Ordinal).OrderBy(o => o != main).ToList();
 
         var entries = new List<InspectEntry>();
 
-        foreach (var element in elements)
+        //The main window first; the walk's own order otherwise (a modal dialog can come first in it).
+        foreach (var element in elements.OrderBy(o => o.Info.WindowTitle != main))
         {
             var info = element.Info;
             var level = Math.Max(0, info.Path.Count);
@@ -99,7 +100,7 @@ public static partial class Inspector
     /// </summary>
     public static (Locator Locator, bool Finds) Suggest(ElementInfo element, IReadOnlyList<ElementInfo> all, string? mainWindow = null)
     {
-        mainWindow ??= all.FirstOrDefault()?.WindowTitle;
+        mainWindow ??= MainWindow(all);
 
         var window = element.WindowTitle != mainWindow && !string.IsNullOrEmpty(element.WindowTitle) ? element.WindowTitle : null;
         var sameWindow = all.Where(w => w.WindowTitle == element.WindowTitle).ToList();
@@ -126,6 +127,26 @@ public static partial class Inspector
         }
 
         return (basic, false);
+    }
+
+    /// <summary>
+    /// The app's main window: the biggest one, measured by the extent of its elements (bounds are relative to their
+    /// window). Not the first one walked: while a modal dialog is open, it often comes first. Ties go to the first.
+    /// </summary>
+    public static string? MainWindow(IReadOnlyList<ElementInfo> all)
+    {
+        string? main = null;
+        long biggest = -1;
+
+        foreach (var window in all.GroupBy(g => g.WindowTitle, StringComparer.Ordinal))
+        {
+            var extent = (long)Math.Max(0, window.Max(m => m.Bounds.X + m.Bounds.Width)) * Math.Max(0, window.Max(m => m.Bounds.Y + m.Bounds.Height));
+
+            if (extent > biggest)
+                (main, biggest) = (window.Key, extent);
+        }
+
+        return main;
     }
 
     private static List<string> NotesOf(InspectedElement element, IReadOnlyList<ElementInfo> all, bool finds)

@@ -128,6 +128,21 @@ public class InspectTests
     }
 
     [Fact]
+    public void The_biggest_window_is_the_main_one_even_when_a_modal_dialog_is_walked_first()
+    {
+        //CI (WPF sample with its Export dialog open): the walk listed the dialog first.
+        var dialog = new ElementInfo("FormatBox", "Format", "ComboBox", null, [], new Box(24, 67, 160, 22), "Export");
+        var title = new ElementInfo("TitleBar", "Invoices", "TitleBar", null, [], new Box(8, 8, 624, 23), Main);
+        var export = Element("ExportButton", "Export…");
+        var report = Report(dialog, title, export);
+
+        Assert.Equal(new[] { Main, "Export" }, report.Windows);
+        Assert.Equal(Main, report.Elements[0].Window);
+        Assert.Equal(new Locator("ExportButton", ControlType: "Button"), report.Elements.Single(s => s.AutomationId == "ExportButton").Locator);
+        Assert.Equal(new Locator("FormatBox", ControlType: "ComboBox", Window: "Export"), report.Elements.Single(s => s.AutomationId == "FormatBox").Locator);
+    }
+
+    [Fact]
     public void Depth_limits_the_levels_and_notes_flag_empty_and_disabled_elements()
     {
         var top = Element(null, null, "Pane", path: []);
