@@ -1,6 +1,6 @@
 name: Dogfood
 
-# D2–D5: Glasstake on real third-party Windows software, not only on our own sample apps. For each app, the old
+# D2–D6: Glasstake on real third-party Windows software, not only on our own sample apps. For each app, the old
 # release is "the published build" and the new release is "the next build":
 #
 #   1. elevation     the runner is elevated; Glasstake starts the apps as a normal user by itself since E1 (P13)
@@ -13,6 +13,9 @@ name: Dogfood
 #   5. check old     glasstake check against the same release: every video should stay unchanged (false positives)
 #   6. install new   replace the app folder with the new release (an update in place, same path)
 #   7. check new     glasstake check --reshoot against the new release: changed videos are re-shot, guides rewritten
+#
+#   8. evidence      D6 (wave 8): launch lines from the CLI's standard error and inspect (P26), stray Qt popup copies
+#                    (P27), how every click was done (`via`, P25), read from the job's own logs (evidence.ps1)
 #
 # The job does not fail on Glasstake's findings (exit codes 1/2 are logged and summarized; docs/dogfood.md is the
 # report). It fails only when the setup breaks (download, checksum, unpack, build).
@@ -58,7 +61,8 @@ jobs:
             newSha: c0543076abcad4b3119154cc3ee2ca88e63fc1381ee07e1e29d7321df2b7513d
             lists: "word-wrap,find,dark-mode"
             # Click paths for `glasstake inspect` (";" between dumps; "-" = no clicks).
-            inspect: "-;View;Search>Find...;Settings>Preferences..."
+            # D6: the last dump clicks the Dark Mode list item (M3 P25): the page's radio buttons should be listed.
+            inspect: "-;View;Search>Find...;Settings>Preferences...;Settings>Preferences...>Dark Mode"
             # Same state as the shot lists' setup (no config.xml, no updater\GUP.exe: Run 3 F32).
             reset: samples\dogfood\notepadpp\reset.ps1
           - app: 7zip
@@ -279,6 +283,13 @@ jobs:
           & samples\dogfood\watch-apps.ps1 -Stop new
           & samples\dogfood\report.ps1 -Check "$env:OUT\check-new\check.json"
           exit 0
+
+      - name: Wave 8 evidence (launch way, popup copies, click ways)
+        if: always() && steps.pick.outputs.run == 'true'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          & samples\dogfood\evidence.ps1 -App '${{ matrix.app }}'
 
       - name: Programs left running
         if: always() && steps.pick.outputs.run == 'true'

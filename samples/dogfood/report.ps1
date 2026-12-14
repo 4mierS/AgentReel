@@ -5,6 +5,9 @@
   Since D5 also the look per step from visual.json: status, score, the changed areas (x,y w×h in frame pixels) and
   what was masked, with the text caret (V2 P22) counted separately. One line per video goes to the step summary, so
   F39's areas (KeePassXC unlock: a 1×15 px caret line, an 11×12 px area at 750,78; P24) can be judged at a glance.
+
+  Since D6 also each step's `via` from run.json (M3: how a click was done, e.g. "SelectionItem, then mouse (nothing in
+  the window changed)"), in the table and as one line per video in the step summary.
 #>
 param([Parameter(Mandatory)] [string] $Check)
 
@@ -22,7 +25,13 @@ foreach ($video in $result.videos) {
   $run = Join-Path $folder "$($video.id)\run.json"
   if (Test-Path $run) {
     $steps = (Get-Content $run -Raw | ConvertFrom-Json).steps
-    $steps | Select-Object stepId, status, drift, match, score, @{ n = 'ms'; e = { $_.endMs - $_.startMs } }, error | Format-Table -AutoSize -Wrap | Out-String -Width 250 | Write-Host
+    $steps | Select-Object stepId, status, drift, match, score, via, @{ n = 'ms'; e = { $_.endMs - $_.startMs } }, error | Format-Table -AutoSize -Wrap | Out-String -Width 250 | Write-Host
+    # D6 (M3 P25): how each click was done ("SelectionItem, then mouse (nothing in the window changed)", …).
+    $vias = @($steps | Where-Object { $_.via } | ForEach-Object { "$($_.stepId)=$($_.via)" })
+    $failed = @($steps | Where-Object { $_.status -ne 'Done' } | ForEach-Object { "$($_.stepId) $($_.status)" })
+    if ($env:GITHUB_STEP_SUMMARY -and ($vias -or $failed)) {
+      "- $($video.id) clicks: $(if ($vias) { $vias -join '; ' } else { 'no via recorded' })$(if ($failed) { "; not done: $($failed -join ', ')" })" >> $env:GITHUB_STEP_SUMMARY
+    }
   }
 
   $visual = Join-Path $folder "$($video.id)\visual.json"
