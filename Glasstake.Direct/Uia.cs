@@ -326,7 +326,7 @@ public sealed class Uia
             {
                 Console.Error.WriteLine("glasstake: " + line);
             }
-            catch (IOException)
+            catch (System.IO.IOException)
             {
                 //No stderr.
             }
