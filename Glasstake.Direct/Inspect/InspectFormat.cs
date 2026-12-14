@@ -42,6 +42,9 @@ public static class InspectFormat
 
         text.AppendLine(report.Truncated ? $" (stopped at {report.Total}; open less of the app)" : "");
 
+        if (report.CaptureNote != null)
+            text.AppendLine("! " + report.CaptureNote);
+
         if (report.Clicked.Count > 0)
             text.AppendLine("Clicked first: " + string.Join(" > ", report.Clicked));
 
