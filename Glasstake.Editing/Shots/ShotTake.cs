@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Glasstake.Direct;
 
 namespace Glasstake.Editing.Shots;
@@ -11,11 +12,51 @@ namespace Glasstake.Editing.Shots;
 /// </summary>
 /// <param name="ShotList">The shot list's name.</param>
 /// <param name="Region">The filmed screen area in physical screen pixels (left, top, width, height).</param>
-public sealed record ShotTake(string ShotList, DateTime Filmed, Box Region, IReadOnlyList<TakeStep> Steps)
+/// <param name="Failure">Set when filming stopped at a failed step: which step and why, in a sentence. A failed take is
+/// kept (to look at), but guides, re-shoots and publishing do not treat it as a good take.</param>
+public sealed record ShotTake(string ShotList, DateTime Filmed, Box Region, IReadOnlyList<TakeStep> Steps, string? Failure = null)
 {
     public const string FileName = "shots.json";
 
     public TakeStep? Find(string stepId) => Steps.FirstOrDefault(f => string.Equals(f.StepId, stepId, StringComparison.Ordinal));
+
+    /// <summary>
+    /// True when a step did not play (failed, or skipped after a failure), or filming was marked failed. Takes filmed
+    /// before filming stopped at failures (they played on) count as failed too when a step did not play.
+    /// </summary>
+    [JsonIgnore]
+    public bool Failed => Failure != null || Steps.Any(a => !a.Played);
+
+    /// <summary>
+    /// The steps that did not play, in shot list order.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<TakeStep> FailedSteps => Steps.Where(w => !w.Played).ToList();
+
+    /// <summary>
+    /// The failed steps in one line each: <c>step "name" failed: Element not found</c>, <c>step "save" was not played</c>.
+    /// </summary>
+    public IReadOnlyList<string> DescribeFailures() => FailedSteps.Select(Describe).ToList();
+
+    /// <summary>
+    /// Why filming stopped, from the run's results: the first failed step and its error, and how many steps were not
+    /// played after it. Null when every step played.
+    /// </summary>
+    public static string? FailureOf(IReadOnlyList<TakeStep> steps)
+    {
+        var failed = steps.FirstOrDefault(f => f.Status == StepStatus.Failed) ?? steps.FirstOrDefault(f => !f.Played);
+
+        if (failed == null)
+            return null;
+
+        var rest = steps.SkipWhile(s => !ReferenceEquals(s, failed)).Skip(1).Count(c => !c.Played);
+        return $"Filming stopped at step \"{failed.StepId}\" ({failed.Action.ToString().ToLowerInvariant()}): {failed.Error ?? "it did not play"}." +
+               (rest == 0 ? "" : $" {rest} later {(rest == 1 ? "step was" : "steps were")} not played.");
+    }
+
+    private static string Describe(TakeStep step) => step.Status == StepStatus.Failed
+        ? $"step \"{step.StepId}\" failed: {step.Error ?? "no reason given"}"
+        : $"step \"{step.StepId}\" was not played{(step.Error == null ? "" : $" ({step.Error})")}";
 
     public static ShotTake? Load(string folder)
     {

@@ -25,15 +25,16 @@ public sealed record ReshootResult(FilmResult Film, Recording Version, AnchorRes
 public static class ShotFilm
 {
     /// <summary>
-    /// Plays the shot list and records it (see <see cref="ShotCamera"/>). Every step is played even after a failure, so
-    /// a re-shoot still gets the steps that work.
+    /// Plays the shot list and records it (see <see cref="ShotCamera"/>). Filming stops at the first failed step: the app
+    /// is not clicked any further (it is in a state the shot list never expected, and clicking on can change real data).
+    /// The take is still saved, with <see cref="ShotTake.Failure"/> set; check <see cref="ShotTake.Failed"/>.
     /// </summary>
     public static async Task<FilmResult> FilmAsync(ICaptureService capture, ShotList list, FilmOptions? options = null, CancellationToken token = default)
     {
         options ??= new FilmOptions();
 
         var camera = new ShotCamera(capture, list, options);
-        var player = new ShotPlayer(new ShotRunOptions { StepDelayMs = options.StepDelayMs, CloseAppAtEnd = false, ContinueOnError = true, FindTimeoutMs = options.FindTimeoutMs, ShotListFolder = options.ShotListFolder });
+        var player = new ShotPlayer(new ShotRunOptions { StepDelayMs = options.StepDelayMs, CloseAppAtEnd = false, ContinueOnError = false, FindTimeoutMs = options.FindTimeoutMs, ShotListFolder = options.ShotListFolder });
         ShotRun run;
 
         try
@@ -60,15 +61,20 @@ public static class ShotFilm
     }
 
     /// <summary>
-    /// Films the shot list again and places its anchored edits on the new take. Steps that did not play are cut (their
-    /// time shows a wait), edits on them are dropped. The result is saved as a version of the take with a pending
-    /// Review.json, so the user approves it in Studio before it replaces anything.
+    /// Films the shot list again and places its anchored edits on the new take; edits on steps that are not in the
+    /// shot list anymore are dropped. The result is saved as a version of the take with a pending Review.json, so the
+    /// user approves it in Studio before it replaces anything. When a step fails, filming stops there and no version is
+    /// made: <see cref="FailedTakeException"/> names the step (the raw take is kept, marked failed).
     /// </summary>
     public static async Task<ReshootResult> ReshootAsync(ICaptureService capture, ShotList list, ShotEdits edits, FilmOptions? options = null, string? agent = null, CancellationToken token = default)
     {
-        var previous = Takes.Latest(list.Name);
+        var previous = Takes.Latest(list.Name, good: true);
         var film = await FilmAsync(capture, list, options, token);
         var raw = film.Recording;
+
+        if (film.Take.Failed)
+            throw new FailedTakeException($"{film.Take.Failure ?? FailedTakeException.Describe("The re-shoot failed", film.Take)} No version was made; the take '{raw.Id}' is kept, marked failed. " +
+                                          "Fix the shot list (check_drift / glasstake drift shows what changed) and re-shoot.", film.Take, raw.Id);
 
         var resolution = Anchors.Resolve(edits.Edits, film.Take, raw.Duration, raw.Width, raw.Height, previous?.Take);
 
@@ -178,10 +184,11 @@ public static class Takes
     /// <summary>
     /// The newest raw take of a shot list, null if it was never filmed.
     /// </summary>
-    public static (Recording Recording, ShotTake Take)? Latest(string shotList, string? exceptId = null) =>
+    /// <param name="good">Only takes whose steps all played (<see cref="ShotTake.Failed"/> false).</param>
+    public static (Recording Recording, ShotTake Take)? Latest(string shotList, string? exceptId = null, bool good = false) =>
         RecordingStore.Scan(skip: id => id == exceptId)
             .Select(s => (Recording: s, Take: ShotTake.Load(s.Folder)))
-            .Where(w => w.Take != null && string.Equals(w.Take.ShotList, shotList, StringComparison.OrdinalIgnoreCase))
+            .Where(w => w.Take != null && string.Equals(w.Take.ShotList, shotList, StringComparison.OrdinalIgnoreCase) && !(good && w.Take.Failed))
             .OrderByDescending(o => o.Recording.Created)
             .Select(s => ((Recording, ShotTake)?)(s.Recording, s.Take!))
             .FirstOrDefault();

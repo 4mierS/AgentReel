@@ -25,7 +25,8 @@ public sealed record PreviousTake(Recording Video, TakeClock Clock, ShotTake Tak
         var previous = all
             .Where(w => w.Created < current.Original.Created && !string.Equals(w.Folder, current.Original.Folder, StringComparison.OrdinalIgnoreCase))
             .Select(s => (Recording: s, Take: ShotTake.Load(s.Folder)))
-            .Where(w => w.Take != null && string.Equals(w.Take.ShotList, current.Take.ShotList, StringComparison.OrdinalIgnoreCase))
+            //A failed take was never a video anyone saw.
+            .Where(w => w.Take is { Failed: false } && string.Equals(w.Take.ShotList, current.Take.ShotList, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(o => o.Recording.Created)
             .FirstOrDefault();
 
