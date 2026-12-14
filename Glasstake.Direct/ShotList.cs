@@ -175,7 +175,9 @@ public sealed record ShotList
 /// <param name="Path">The exe to start for a <see cref="ShotAction.Launch"/> step.</param>
 /// <param name="Arguments">Command line for the exe.</param>
 /// <param name="WindowTitle">Part of the main window's title; used to attach when no exe is given, and to find the window after launch.</param>
-public sealed record AppTarget(string? Path = null, string? Arguments = null, string? WindowTitle = null);
+/// <param name="Elevated">True keeps the launched app elevated when Glasstake runs elevated. By default (null) an elevated
+/// Glasstake starts the app with a medium-integrity token, as a user would (<see cref="Launch.AppLauncher"/>).</param>
+public sealed record AppTarget(string? Path = null, string? Arguments = null, string? WindowTitle = null, bool? Elevated = null);
 
 public enum ShotAction
 {
