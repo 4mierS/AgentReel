@@ -255,3 +255,75 @@ One dispatch of `dogfood.yml`.
     `masks-from-inspect.ps1`, which since I3 takes `glasstake inspect --report … --masks` suggestions instead of D3's
     regex (F21).
 - **Product code**: none changed.
+- **After the run** (owned files, validated on Linux, not re-run): Notepad++ setup removes `updater\GUP.exe` (F32);
+  KeePassXC generator masks the strength bar and quality label and closes with its Close button (F38); the watcher
+  waits until its helper is compiled (F43).
+
+### Results
+
+Run [49354571613](https://github.com/4mierS/AgentReel/actions/runs/49354571613) on `24bd8df` (one dispatch, all three
+jobs green by design). Build [49354586669](https://github.com/4mierS/AgentReel/actions/runs/49354586669) on PR #33:
+green. Every filmed app ran **as a normal user**. Exit codes: 0 fine, 1 error / no baseline, 2 needs a person.
+
+| App | Video | Baseline | Film | Guide | Check vs. same release | Check vs. new release (+ re-shoot) |
+|---|---|---|---|---|---|---|
+| 7-Zip 24.08 → 25.01 | create-folder | 0 | 0 | 0 | **unchanged** (F20 fixed) | **unchanged** |
+| | options (grid lines) | 0 | 0 | 0 | **unchanged** | **changed, correct** (`grid` 420→450 px, `ok` +30 px); re-shot 6/6 edits, privacy clean, pending approval |
+| | benchmark (7zG.exe) | 0 | 0 | 0 | **unchanged** (12 suggested masks) | **changed, correct**: the version label "7-Zip 24.08 (x64)" → "25.01" (21×9 px in `#105`, F21 fixed); re-shot 5/5 edits, pending approval |
+| Notepad++ 8.6.9 → 8.7.9 | word-wrap, find, dark-mode | 2 | 2, stopped at the menu item | 2, refused | broken (F32) | broken (F32) |
+| KeePassXC 2.7.9 → 2.7.10 | unlock | 0 (3/3 snapshots) | 0 (15 frames, 3.8 s) | 0 | changed: caret and one small area (F39) | changed, correct (2.7.10 redesigned the unlock screen); re-shot 4/4 edits, pending approval |
+| | new-entry (`Entries` → `New Entry…`) | 2 (2/6 snapshots) | 2, stopped at `title` | 2, refused | broken (F36) | broken (F36) |
+| | generator (`Tools` → `Password Generator`) | 0 (3/3) | 0 (20 frames, 5.4 s) | 0 | changed: strength bar and label, not masked (F38) | changed (new layout, `close` +96 px); re-shot 5/5 edits, pending approval |
+| KeePassXC capture probe (X1) | unlock, KeePassXC as shipped | – | 2 at `open`: "excluded from screen capture (WDA_EXCLUDEFROMCAPTURE)" | – | – | – |
+
+Window watcher (`watch-apps.ps1`), all phases: **0 titles with "[Administrator]"**. Every app started via
+**ShellToken** (the shell's token, `CreateProcessWithTokenW`) at **Medium**: notepad++.exe, 7zFM.exe, KeePassXC.exe;
+their helpers (7zG.exe, Notepad++'s GUP.exe) inherited Medium. No display affinity in the runs with
+`--allow-screencapture`. No program was left running after any job.
+
+In short: **E1 (P13) and X1 (P15) work on the real apps; Qt popup menus are reached and `Tools > Password
+Generator` is filmed end to end (P14); I3's mask suggestions found the true 7-Zip version change that D3's pattern hid
+(P12/P16).** Notepad++'s menus could not be judged: run non-elevated, Notepad++ starts its updater, whose dialog takes
+the foreground before the menu item is clicked (F32). U2's new step error named exactly that window.
+
+#### Findings (Run 3)
+
+| # | App, step | Symptom | Cause | Severity | Status |
+|---|---|---|---|---|---|
+| F31 | all apps, E1 | Titles "dogfood.txt - Notepad++", "dogfood.kdbx - KeePassXC", 7-Zip's: no "[Administrator]"; integrity Medium; launch way ShellToken (watcher: the app's logon session is the shell's, its parent is glasstake.exe). `glasstake inspect` still starts apps elevated (its dumps say "[Administrator]"). | E1 as designed; inspect is outside E1's hook. | – / friction | **P13 resolved** for baseline, film, check, re-shoot. Inspect: P17. |
+| F32 | Notepad++ 8.6.9/8.7.9, every list, step 2 | `MenuItem "Word wrap" was not found. Top-level windows now, front first: #32770 Window pid 5096 "Notepad++ Update Available" foreground; Notepad++ Window …; cursor at 512,384.` Same for `Find...` and `Preferences...`, in baseline, film and both checks. | Started as a normal user (and with a writable folder), Notepad++ launches its updater GUP.exe (a child, Medium), whose "Update Available" dialog takes the foreground right after launch; the open menu closes or never opens. Elevated (runs 1, 2) there was no such dialog. | blocker (shot lists) | Setup now removes `updater\GUP.exe` (all three lists, after the run; not re-run). U2's diagnostics worked: they named the dialog. **P11 still open** (not observable in this run). |
+| F33 | Notepad++, inspect `View` | The open `#32768` popup is walked; `MenuItem "Word wrap" #Item 44022` no longer says "looks like a position". The id is shared by 3 elements (the toolbar button carries the same command id, plus F34's copy), so inspect suggests the name. | I3's command-id rule. | – | **P12 resolved.** |
+| F34 | Notepad++ `#32768` and KeePassXC `QMenu` popups, inspect | Every popup item is listed twice: in the popup with screen bounds, and again as a stray MenuItem with popup-relative bounds (`[0,0 264×23]`, `[3,219 351×22]`), "ambiguous: the matcher picks another element". | UIA lists the popup's items also outside the popup (from the window's raw children or the proxy). The matcher prefers the real one (inspect's notes), but a locator by automation id (`new` matched "via AutomationId") may hit either. | risk | P18. |
+| F35 | KeePassXC 2.7.9/2.7.10, `generator` | `tools` (Qt menu bar item) and `generator` (item in the `Qt51511QWindowPopupDropShadowSaveBits` popup) Done in baseline, film, both checks; the page opens; guide written. | U2: Expand before Invoke; Qt popup class in `TopWindows`. | – | **P14 resolved** for reach and a checkable item. |
+| F36 | KeePassXC, `new-entry`, step `new` (`Entries` → `New Entry…`) | `entries` opens the popup, `new` reports Done (via AutomationId), but the popup is still open afterwards and `Edit "Title"` is never found (window title unchanged). | Not diagnosed. Either the click went to F34's stray copy or Invoke on a Qt leaf item in an open `QMenu` does not trigger it, or the entry editor's edits have no names (like the password field, F26; the editor was never inspected). The working generator item is checkable (Toggle), New Entry is not. | blocker (Qt leaf menu items) | P19. |
+| F37 | KeePassXC 2.7.9, capture probe (X1) | `film unlock` as shipped: `open (Launch): Failed – The window "dogfood.kdbx [Locked] - KeePassXC" (KeePassXC.exe) is excluded from screen capture (display affinity WDA_EXCLUDEFROMCAPTURE)…`, exit 2, nothing more clicked. Inspect prints the same note (`!` line). With `--allow-screencapture` (named in KeePassXC.exe) the affinity is 0 and frames are normal. The message's hint ("Settings > Security, Allow screen capture") was not checked; the command-line option is what worked. | X1 as designed. KeePassXC's in-app "Failed to block screenshot capture" (F28) shows in the elevated inspect runs, yet the affinity is set. | – | **P15 resolved.** Hint text: P20. |
+| F38 | I3 mask suggestions | 7-Zip benchmark: 41 suggestions, 12 taken (speeds, ratings, CPU, OS, threads, frequencies, elapsed time); `#105` "7-Zip 24.08 (x64)" left out, so 24.08 → 25.01 is a true change. 29 suggestions are the dictionary-size list items ("256 KB" … "4 GB", fixed options, `finds: false`). KeePassXC generator: none suggested ("Entropy: 131.40 bit": no "bit" unit; "Password Quality: Excellent" and the strength bar change but have no digits), so the hand masks missed the bar and the label (false positive in the same-release check). | Rules in `MaskSuggestions`: list items of a combo/list are classified like values; "bit" is not a unit; non-numeric changing labels are out of scope. | friction | **P16 resolved** (the pattern is gone, F21 fixed). Noise and gaps: P21. Generator masks for the bar and the label added after the run (not re-run). |
+| F39 | KeePassXC `unlock`, check vs. the same release | `open`/`password` differ in a 1×15 px area at the password field (score ~5 %), `unlock` in 11×12 px at 750,78. | The blinking text caret; the second area is unknown (top right of the unlock screen). | wrong (false positive) | P22. |
+| F40 | KeePassXC `new-entry`, check, step `saved` (`waitFor` "Example bank") | "Found" with fuzzyName 65, although the entry was never made: it matched "Example mail". | A `waitFor` accepts a fuzzy name match. | risk | P23. |
+| F41 | 7-Zip, all lists, as a normal user | Every step played, 7zG.exe followed (Medium); the new folder was made in the dogfood folder after the ACL grant (the runner makes it as Administrators). | – | – | **Works**, as in run 2, now non-elevated. |
+| F42 | KeePassXC 2.7.9 → 2.7.10 | All three videos changed (redesigned unlock screen, generator layout), two re-shot with every edit carried over, pending approval. | Real UI changes. | – | **Correct.** |
+| F43 | watcher | The 0.6 s capture-probe film was not seen (the watcher compiles its helper first). | Script. | info | Fixed after the run (waits until ready; not re-run). |
+
+#### Status of P11–P16
+
+| Id | Status after run 3 |
+|---|---|
+| P11 | **Open.** Not observable: Notepad++'s updater dialog took the foreground (F32). U2's diagnostics part works. Setup fixed; needs one more run. |
+| P12 | **Resolved** (F33). |
+| P13 | **Resolved** for the player (F31); `inspect` still elevated (P17). |
+| P14 | **Resolved** for reach and checkable items (F35); leaf item New Entry fails (F36, P19). |
+| P15 | **Resolved** (F37). |
+| P16 | **Resolved** (F38); noise and gaps in P21. |
+
+#### Proposed tasks (Run 3)
+
+| Id | Task | Why | Estimate |
+|---|---|---|---|
+| P17 | `glasstake inspect` / MCP `inspect_app` start the app through `AppLauncher` (non-elevated like a run). | F31: dumps show "[Administrator]" titles and may differ from what the player sees (F32: no updater when elevated). | XS |
+| P18 | Drop the stray copies of popup items (popup-relative bounds outside the popup) from the walk, or make the matcher prefer the element inside the open popup also for automation-id matches. | F34, maybe F36 | S |
+| P19 | Qt leaf menu items: inspect `Entries>New Entry…` on an unlocked database (inspect with setup steps), check whether Invoke triggers the action and close the popup (or fall back to the mouse click). | F36 | S |
+| P20 | X1 hint for KeePassXC: name the `--allow-screencapture` option (and check the settings path). | F37 | XS |
+| P21 | Mask suggestions: skip items of option lists/combo boxes; add "bit"/"bits"; consider labels that change with a value next to them (quality labels, progress bars). | F38 | S |
+| P22 | Visual drift: ignore the text caret (a 1-px-wide vertical difference in an edit) or hide it before the step frame. | F39 | S |
+| P23 | `waitFor` (and `expect`) should not accept a fuzzy name match below a high threshold. | F40 | XS |
+| – | Re-run Notepad++ (with the updater removed) and KeePassXC new-entry once, to close P11 and P19. | F32, F36 | run |
