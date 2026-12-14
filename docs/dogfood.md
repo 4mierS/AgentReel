@@ -464,3 +464,70 @@ One dispatch of `dogfood.yml`. Findings start at **F58**, follow-ups at **P29**.
 - **Inspect**: Notepad++ gets a fifth dump `Settings>Preferences...>Dark Mode` (the radio buttons of the Dark Mode page
   should be listed after M3's click).
 - **Product code**: none changed.
+
+### Results
+
+Run [49417135384](https://github.com/4mierS/AgentReel/actions/runs/49417135384) on `4b00ccb` (one dispatch, all three
+jobs green). Build [49417128644](https://github.com/4mierS/AgentReel/actions/runs/49417128644) on PR #44: green. Read
+from the job logs. Every filmed app ran **as a normal user** (Medium). Exit codes: 0 fine, 2 needs a person (here:
+re-shots pending approval).
+
+| App | Video | Baseline | Film | Check vs. same release | Check vs. new release (+ re-shoot) |
+|---|---|---|---|---|---|
+| Notepad++ 8.6.9 → 8.7.9 | word-wrap | 0 | 0 | **unchanged** | changed (text area, as F46); re-shot 4/4 edits, pending approval |
+| | find | 0 | 0 | **unchanged** | changed (`find` 373→346 px, popup size, `Find Next` area); re-shot 6/6, pending approval |
+| | **dark-mode** | **0** | **0** | **unchanged** | changed (category list area 105×152, the editor after `close`); re-shot 6/6, pending approval |
+| 7-Zip 24.08 → 25.01 | create-folder | 0 | 0 | **unchanged** | **unchanged** |
+| | options (grid lines) | 0 | 0 | **unchanged** | changed, correct; re-shot 6/6, pending approval |
+| | benchmark (7zG.exe) | 0 | 0 | **unchanged** | changed, correct (version label); re-shot 5/5, pending approval |
+| KeePassXC 2.7.9 → 2.7.10 | unlock | 0 | 0 | **unchanged** | changed (redesign, `unlock` +7 px); re-shot 4/4, pending approval |
+| | **new-entry** | **0** | **0** | **unchanged** | changed (menu 264→236 px, entry row 98→118 px wide); re-shot 7/7, pending approval |
+| | generator | 0 | 0 | **unchanged** | changed (redesign); re-shot 5/5, pending approval |
+| KeePassXC capture probe | unlock as shipped | – | 2 at `open`, names `--allow-screencapture` | – | – |
+
+**Every video of all three apps plays end to end on both releases for the first time** (9 of 9), every same-release
+check is unchanged (9 of 9), and no window title says "[Administrator]".
+
+How the clicks were done (`via`, from the CLI's step lines and run.json):
+- Notepad++: menu bars `Expand`, menu items `Invoke`, **`category` (ListItem "Dark Mode") `SelectionItem, then mouse
+  (nothing in the window changed)`** (about 1.7 s, the 1 s wait included), `dark` (RadioButton) `SelectionItem`,
+  buttons `Invoke`. The same in baseline, film and both checks.
+- 7-Zip: menus `Expand`/`Invoke`, the Options tab `settings` `SelectionItem` (the page changed, no mouse), `grid`
+  `Toggle`, buttons `Invoke`.
+- KeePassXC: `entries`/`tools` `Expand`, `New Entry…`/`Password Generator` `Invoke` (no mouse fallback needed),
+  `ok`/`unlock`/`close` `Invoke`.
+
+#### Findings (Run 5)
+
+| # | App, step | Symptom | Cause | Severity | Status |
+|---|---|---|---|---|---|
+| F58 | Notepad++, dark-mode | Plays on both releases: `category` Done via Name, clicked by `SelectionItem, then mouse (nothing in the window changed)`; `dark` (RadioButton "Dark mode", `#7132`) found and clicked; same release unchanged. Inspect's new dump `Settings>Preferences...>Dark Mode` lists "Light mode", "Dark mode", "Follow Windows" and the tone radio buttons. | M3: SelectionItem selects without `LBN_SELCHANGE`; the content check sees no change and clicks with the mouse. | – | **P25 resolved.** |
+| F59 | All apps, launch way | Explorer runs at **High** on the runner (Notepad++ job: process 5592, 7-Zip 832, KeePassXC 7552). All 44 CLI launches print `glasstake: Started the app through RestrictedToken; earlier ways did not work: ShellToken: not tried, the shell (explorer, process …) itself runs at High integrity, so its token would start the app elevated; ShellParent: not tried, …`; all 26 launched inspect dumps say the same ("Launched with a basic-user token …"). The fixed watcher: "RestrictedToken (shell at High)", Medium, for every app. | Same way and same reason for run and inspect; Run 4's "ShellToken" was the watcher's label (same logon session as the elevated runner). | – | **P26 resolved** (no product difference; watcher fixed). |
+| F60 | KeePassXC 2.7.9 / 2.7.10, new-entry | `entries` Expand, `new` Invoke (via Name in the baseline, via AutomationId in film), `title` and `url` typed by automation id, `ok` Invoke, **`saved` waitFor "Example bank" Done**. Same release unchanged; new release changed and re-shot with all 7 edits. | D5's field locators from the editor inspect. | – | **P19 resolved.** |
+| F61 | Popup items in inspect dumps (Qt and Win32) | 0 "kept outside the open popup" lines in all three jobs, yet every open popup's items are listed twice, both under the **main window's** title: KeePassXC Entries `"Clone Entry…" [62,72 264×23]` and `[0,46 264×23]` (offset 62,26 as in Run 4), Tools `[163,26 184×23]`/`[0,0 184×23]`; also Win32: Notepad++ View, 29 items `[126,53 351×22]`/`[3,3 351×22]`; 7-Zip File, 21 items `[11,516 243×22]`/`[3,466 243×22]`. (A dialog's "System" MenuItem `[0,0 0×0]` is also listed twice; harmless.) Player not affected: every menu step Done via Name or AutomationId. | M3's rule only judges copies that have a twin in a recognised open popup; with both copies attributed to the main window no popup is recognised, so nothing is dropped or logged. Why the popup is not recognised in inspect's walk is not diagnosed. | risk | **P18/P27 open** → P30. |
+| F62 | KeePassXC generator, inspect `--masks` (I5) | 4 suggestions: `entropyLabel` measurement, `strengthLabel` dependent (optional), `entropyProgressBar` progress (optional), and **generated (optional) on the page Group `…stackedWidget.pagePasswordGenerator` `[0,135 800×441]`**, not on `editNewPassword` ("Generated password", `[69,186 584×29]`); the hand mask on `editNewPassword` is reported "not suggested" because it lies inside the page. Taking the suggestion would mask the whole page. | The generated rule matches the page's id (`…Password…Generator`) and the entropy reading lies inside it; a container is not excluded, and the inner group is then skipped as covered. | friction | **P28 half resolved** (kind works, wrong element) → P29. |
+| F63 | 7-Zip, all lists | As Runs 3 and 4: all 0, same release unchanged, new release grid lines and benchmark version label changed and re-shot. M3's item check did not slow the Options tab (`SelectionItem`, page changed). | – | – | **Works** (fourth run in a row). |
+| F64 | KeePassXC capture probe | Exit 2 at `open`, the message names `--allow-screencapture`; watcher: affinity 0x11, "RestrictedToken (shell at High)". | X1, I4. | – | As Run 4. |
+| F65 | inspect.ps1, KeePassXC 2.7.10, unlocked start dump | The first `--pw-stdin` start on the new release: title "", not unlocked after 30 s (pid 1092); the next start (entry editor dump) unlocked at once. | Script timing on the first start after the update (F57 again, only the first). | info | P31. |
+| F66 | Notepad++ 8.7.9, dark-mode `close` | Score 100 % (4 areas): the editor in dark mode looks different in 8.7.9 (text area as in F46). | Real rendering change. | – | Correct; re-shot, pending approval. |
+
+#### Status of P18–P28
+
+| Id | Status after run 5 |
+|---|---|
+| P18 | **Open** (F61): copies still listed; also on Win32 menus. Merged into P30. |
+| P19 | **Resolved** (F60). |
+| P20–P23 | Resolved (Run 4); unchanged in this run. |
+| P24 | Not reproduced again (KeePassXC unlock unchanged against its own release). Watch item. |
+| P25 | **Resolved** (F58). |
+| P26 | **Resolved** (F59): run and inspect take the same way for the same reason; the watcher is fixed. |
+| P27 | **Open** (F61): no kept-copy line because no popup is recognised; merged into P30. |
+| P28 | **Half resolved** (F62): the `generated` kind is suggested, on the wrong (containing) element → P29. |
+
+#### Proposed tasks (Run 5)
+
+| Id | Task | Why | Estimate |
+|---|---|---|---|
+| P29 | Generated-value masks: never suggest an element that contains the entropy reading or another suggestion (a page or panel); prefer the innermost named match ("Generated password"), so the field is suggested, not the page. | F62 | XS |
+| P30 | Popup copies (P18/P27): in inspect's walk both copies of an open popup's items carry the main window's title, so no popup is recognised. Log which top-level popup windows (`#32768`, `QWindowPopup`) inspect sees, and drop copies by the twin rule when both lie under the same window (one at the popup's offset). | F61 | S |
+| P31 | inspect.ps1: retry the first `--pw-stdin` start once when no window shows (dogfood script only). | F65 | XS |
