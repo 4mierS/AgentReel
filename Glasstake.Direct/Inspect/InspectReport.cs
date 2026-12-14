@@ -53,6 +53,11 @@ public sealed record InspectReport(
     /// Computed over all walked elements, not only those within <see cref="Depth"/>.
     /// </summary>
     public IReadOnlyList<MaskSuggestion>? Masks { get; init; }
+
+    /// <summary>
+    /// Set when windows of the app are excluded from screen capture (<see cref="Capture.CaptureExclusion"/>).
+    /// </summary>
+    public string? CaptureNote { get; init; }
 }
 
 /// <summary>

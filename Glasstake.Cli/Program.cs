@@ -78,6 +78,10 @@ public static class Program
                                check.md and the pull request (default: GLASSTAKE_APP_VERSION, else the app's file
                                version).
 
+          --elevated           Keep launched apps elevated when glasstake runs elevated (also GLASSTAKE_ELEVATED=1 or
+                               app.elevated: true in the shot list). By default an elevated glasstake starts the app
+                               with a medium-integrity token, as a user would, so titles show no "[Administrator]".
+
         Exit codes: 0 fine, 1 error (baseline: no step got a snapshot), 2 needs review (drift, missing steps, dropped
         edits, a failed step while filming, a guide of a failed take, an incomplete baseline; check: any video not
         unchanged).
@@ -111,6 +115,13 @@ public static class Program
 
     internal static async Task<int> RunAsync(string[] args)
     {
+        //Any command: apps it launches keep Glasstake's elevation (default: started with a medium-integrity token).
+        if (args.Contains("--elevated"))
+        {
+            Environment.SetEnvironmentVariable(Glasstake.Direct.Launch.LaunchPolicy.ElevatedVariable, "1");
+            args = args.Where(w => w != "--elevated").ToArray();
+        }
+
         if (args.Length >= 1 && args[0].Equals("publish", StringComparison.OrdinalIgnoreCase)) return await PublishCommand.RunAsync(args[1..]);
         if (args.Length >= 1 && args[0].Equals("connect", StringComparison.OrdinalIgnoreCase)) return ConnectCommand.Run(args[1..]);
         if (args.Length >= 1 && args[0].Equals("inspect", StringComparison.OrdinalIgnoreCase)) return await InspectCommand.RunAsync(args[1..]);

@@ -193,3 +193,30 @@ clicked, no MP4; guide refused the failed take; baseline said what it recorded (
 | P14 | Qt popup menus: dump all top-level windows after a Qt menu click and add Qt's popup to `TopWindows`. | F27 | S |
 | P15 | Detect windows excluded from capture and fail the step with a clear message. | F28 | S |
 | P16 | Inspect suggests element masks: a list of changing-looking values the author confirms (MCP and CLI), instead of a script's pattern. | F21 | S |
+
+### P13 done in the product (E1)
+
+An elevated Glasstake (the windows-latest runner, a console "as administrator") now starts the shot list's app with a
+medium-integrity token, as a user's double-click would (`Glasstake.Direct/Launch/AppLauncher.cs`). Tried in order:
+
+1. a copy of the shell's (explorer's) token, `CreateProcessWithTokenW`;
+2. the shell as the new process's parent (`PROC_THREAD_ATTRIBUTE_PARENT_PROCESS`);
+3. Glasstake's own token as a basic-user token (administrators deny-only, like `runas /trustlevel:0x20000`) **plus** a
+   Medium label, which `runas` leaves at High (F25).
+
+If none works (no shell, or the shell itself runs at High), the app starts elevated as before and a warning goes to
+standard error (CLI log, MCP server log). The app is started suspended and resumed after its process is taken, so the
+process family (U1) is rooted at its id as before. Glasstake keeps its own token, so the setup commands, UI Automation,
+capture and the guarded input are unchanged.
+
+Rules:
+
+- The opt-out keeps the app elevated: `"app": { "elevated": true }` in the shot list, `--elevated` on any CLI
+  command, or `GLASSTAKE_ELEVATED=1` (also for the MCP server).
+- Setup commands keep Glasstake's token: they reset files, settings and registry keys, which may need it. They must not
+  start the app to be filmed; the list's `launch` (also used by setup steps that need the app) starts it non-elevated.
+- `glasstake inspect` (I3's `Inspect/`) still starts apps with Glasstake's token; the locators are the same either way.
+
+For D4: the `runas /trustlevel` probe and wrapper in `samples/dogfood/glasstake.ps1` are no longer needed for F9; an
+elevated CLI lowers the app by itself. Checked by `Glasstake.Direct.Tests/LaunchTests.cs` on the elevated Build runner
+(the WPF sample runs at Medium, its title is found through the launched id, and `app.elevated: true` keeps it High).

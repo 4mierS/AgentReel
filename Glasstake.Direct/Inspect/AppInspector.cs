@@ -206,7 +206,7 @@ public sealed class AppInspector : IDisposable
             foreach (var path in request.Clicks ?? [])
                 clicked.AddRange(await inspector.ClickPathAsync(path, token));
 
-            return inspector.Inspect(clicked, request.Depth, request.Masks);
+            return inspector.Inspect(clicked, request.Depth, request.Masks) with { CaptureNote = Capture.CaptureExclusion.Note(inspector.ProcessId) };
         }
         finally
         {

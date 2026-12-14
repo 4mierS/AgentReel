@@ -7,8 +7,10 @@ namespace Glasstake.Direct.SampleApp.WinForms;
 /// an Export dialog (format combo box, file name, Save). WinForms exposes a control's Name as its automation id.
 /// With "--v2" it plays the next release: Export sits on the right, "Customer" reads "Client", Refresh is gone, and the
 /// Print button got a new Name and accessible name, so only its picture identifies it.
+/// With "--no-capture" its window excludes itself from screen capture, like password managers do (the title gets
+/// " [capture not blocked]" when Windows refuses); "--black" shows a window that renders all black.
 /// </summary>
-public static class Program
+public static partial class Program
 {
     public const string Title = "Glasstake Sample – Invoices (WinForms)";
 
@@ -22,10 +24,33 @@ public static class Program
             Application.Run(new BenchmarkForm());
         else if (args.Contains("--with-helper"))
             Application.Run(BenchmarkForm.WithHelper());
+        else if (args.Contains("--black"))
+            Application.Run(new Form { Text = Title + " (black)", FormBorderStyle = FormBorderStyle.None, BackColor = Color.Black, ClientSize = new Size(480, 320), StartPosition = FormStartPosition.CenterScreen });
         else if (args.Contains("--menus"))
             Application.Run(new MenusForm(args.Contains("--v2")));
         else
-            Application.Run(new MainForm(args.Contains("--v2")));
+            Application.Run(ExcludedFromCapture(new MainForm(args.Contains("--v2")), args.Contains("--no-capture")));
+    }
+
+    private const uint ExcludeFromCaptureAffinity = 0x11;
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+
+    /// <summary>
+    /// Sets WDA_EXCLUDEFROMCAPTURE on the window once it exists (KeePassXC does the same with its windows).
+    /// </summary>
+    private static Form ExcludedFromCapture(Form form, bool exclude)
+    {
+        if (exclude)
+            form.HandleCreated += (_, _) =>
+            {
+                if (!SetWindowDisplayAffinity(form.Handle, ExcludeFromCaptureAffinity))
+                    form.Text += " [capture not blocked]";
+            };
+
+        return form;
     }
 }
 

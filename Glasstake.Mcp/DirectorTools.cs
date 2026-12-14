@@ -55,7 +55,7 @@ public sealed class DirectorTools(RecordingSession session, ILogger<DirectorTool
         if (openStudio)
             Open(folder);
 
-        return Describe(draft, openStudio);
+        return Describe(draft, openStudio) + (Glasstake.Direct.Capture.CaptureExclusion.NoteForWindow(list.App.WindowTitle) is { } excluded ? "\n⚠ " + excluded : "");
     }
 
     [McpServerTool(Name = "get_shot_approval"), Description("Director mode, step 2: the user's answer to draft_shot_list. pending (still reading), approved (the shot list is now saved with the user's caption changes: run_shot_list with baseline=true, then film_shot_list, optimize, add_step_captions, request_review), rejected (the user does not want this video: stop) or feedback (draft again following it). Waits up to waitSeconds for an answer.")]
