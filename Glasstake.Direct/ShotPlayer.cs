@@ -416,8 +416,9 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
         var timeout = step.Action == ShotAction.WaitFor ? step.Ms ?? _options.FindTimeoutMs : _options.FindTimeoutMs;
         var (live, match) = await uia.FindAsync(locator, timeout, token, _options.ShotListFolder);
 
+        //Which windows are open says why: a popup menu that closed, one of another process, a dialog in front.
         if (live == null || match == null)
-            return new StepResult(step.Id, step.Action, StepStatus.Failed, start, watch.ElapsedMilliseconds, Drift.Missing, Error: $"{locator} was not found.");
+            return new StepResult(step.Id, step.Action, StepStatus.Failed, start, watch.ElapsedMilliseconds, Drift.Missing, Error: $"{locator} was not found. {uia.DescribeWindows()}");
 
         var drift = LocatorMatcher.Classify(locator, match);
         string? crop = null;
