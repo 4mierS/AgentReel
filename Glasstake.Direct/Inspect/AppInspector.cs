@@ -38,6 +38,11 @@ public sealed class AppInspector : IDisposable
     /// </summary>
     public string? LaunchNote { get; private init; }
 
+    /// <summary>
+    /// The way <see cref="Launch.AppLauncher"/> started a launched app; null when attached.
+    /// </summary>
+    public Launch.LaunchMode? LaunchMode { get; private init; }
+
     public int ProcessId => Uia.ProcessId;
 
     /// <summary>
@@ -67,12 +72,18 @@ public sealed class AppInspector : IDisposable
         //Started the way a shot list run starts it (P17, F31): medium integrity also when Glasstake runs elevated, so the
         //dump shows the same titles ("[Administrator]" only when asked for) and the same startup behaviour (updaters).
         //The warning of a launch that stayed elevated goes into the report, not to the console or the JSON-RPC pipe.
+        //Same call and target as ShotPlayer.LaunchAsync, so both take the same way on the same machine (P26); the line on
+        //earlier ways that failed goes into the report as well.
         string? warning = null;
-        var launched = Launch.AppLauncher.Start(new AppTarget(path, request.Arguments, Elevated: request.Elevated), text => warning = text);
+        var launched = Launch.AppLauncher.Start(new AppTarget(path, request.Arguments, Elevated: request.Elevated), text => warning = text, _ => { });
         var process = launched.Process;
 
         //The Uia follows the app's own child processes (7zG.exe), as in a run.
-        var inspector = new AppInspector(new Uia(process.Id), process) { LaunchNote = InspectLaunch.Describe(launched.Mode, launched.Integrity, warning ?? launched.Warning) };
+        var inspector = new AppInspector(new Uia(process.Id), process)
+        {
+            LaunchMode = launched.Mode,
+            LaunchNote = InspectLaunch.Describe(launched.Mode, launched.Integrity, warning ?? launched.Warning, launched.FallbackNote)
+        };
 
         try
         {

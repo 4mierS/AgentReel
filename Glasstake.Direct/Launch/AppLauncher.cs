@@ -10,7 +10,15 @@ namespace Glasstake.Direct.Launch;
 /// <param name="Mode">How it was started.</param>
 /// <param name="Integrity">Its integrity level right after the start (null when it could not be read).</param>
 /// <param name="Warning">Set when the app runs elevated although Glasstake tried to start it as a normal user.</param>
-public sealed record LaunchedApp(Process Process, LaunchMode Mode, IntegrityLevel? Integrity, string? Warning);
+/// <param name="Fallbacks">The earlier ways that did not work, each "Way: why (Win32 error)", when the app was started
+/// by a later one (dogfood P26); empty when the first way worked or none was needed.</param>
+public sealed record LaunchedApp(Process Process, LaunchMode Mode, IntegrityLevel? Integrity, string? Warning, IReadOnlyList<string>? Fallbacks = null)
+{
+    /// <summary>
+    /// One line on why the app was not started by the first way, or null (<see cref="LaunchPolicy.FallbackNote"/>).
+    /// </summary>
+    public string? FallbackNote => LaunchPolicy.FallbackNote(Mode, Fallbacks ?? []);
+}
 
 /// <summary>
 /// Starts a shot list's app the way a user would: with a medium-integrity token, also when Glasstake itself runs
@@ -28,11 +36,14 @@ public static class AppLauncher
     /// <summary>
     /// Starts the app of <paramref name="app"/> (its path must exist). <paramref name="warn"/> gets the warning of a
     /// launch that stayed elevated against the plan (default: standard error, so it shows in CI logs and the MCP
-    /// client's server log without touching the JSON-RPC pipe).
+    /// client's server log without touching the JSON-RPC pipe). <paramref name="note"/> gets the line on earlier ways
+    /// that failed when a later one worked (<see cref="LaunchedApp.FallbackNote"/>; default: standard error too), so a
+    /// run's log says why it used, for example, the basic-user token instead of the shell's (dogfood P26).
     /// </summary>
-    public static LaunchedApp Start(AppTarget app, Action<string>? warn = null)
+    public static LaunchedApp Start(AppTarget app, Action<string>? warn = null, Action<string>? note = null)
     {
         Action<string> report = warn ?? (text => Console.Error.WriteLine("glasstake: " + text));
+        Action<string> inform = note ?? (text => Console.Error.WriteLine("glasstake: " + text));
         var path = app.Path ?? throw new InvalidOperationException("The shot list has no app.path to launch.");
         var folder = Path.GetDirectoryName(path);
         var lower = LaunchPolicy.ShouldLower(Integrity.IsElevated(), app.Elevated, Environment.GetEnvironmentVariable(LaunchPolicy.ElevatedVariable));
@@ -49,8 +60,12 @@ public static class AppLauncher
 
         var shell = ShellProcessId(out var shellProblem);
 
+        //Both shell ways need a usable shell; say so for each, so the note names every way that was not taken.
         if (shell == 0)
-            failures.Add(shellProblem!);
+        {
+            failures.Add($"{LaunchMode.ShellToken}: not tried, {shellProblem}");
+            failures.Add($"{LaunchMode.ShellParent}: not tried, {shellProblem}");
+        }
 
         var attempts = new List<(LaunchMode Mode, Func<Process?> Start)>();
 
@@ -76,19 +91,26 @@ public static class AppLauncher
                     if (warning != null)
                         report(warning);
 
-                    return new LaunchedApp(process, mode, level, warning);
+                    var launched = new LaunchedApp(process, mode, level, warning, failures.ToList());
+
+                    if (launched.FallbackNote is { } why)
+                        inform(why);
+
+                    return launched;
                 }
+
+                failures.Add($"{mode}: no process was started");
             }
             catch (Win32Exception ex)
             {
-                failures.Add($"{mode}: {ex.Message} ({ex.NativeErrorCode})");
+                failures.Add(LaunchPolicy.Failure(mode, ex.Message, ex.NativeErrorCode, SystemText(ex.NativeErrorCode)));
             }
         }
 
         var fallback = StartPlain(path, app.Arguments, folder);
         var text = LaunchPolicy.Warning(true, LaunchMode.Elevated, failures);
         report(text!);
-        return new LaunchedApp(fallback, LaunchMode.Elevated, Integrity.Of(fallback.Id), text);
+        return new LaunchedApp(fallback, LaunchMode.Elevated, Integrity.Of(fallback.Id), text, failures);
     }
 
     private static Process StartPlain(string path, string? arguments, string? folder) =>
@@ -117,11 +139,13 @@ public static class AppLauncher
             return 0;
         }
 
-        var level = Integrity.Of((int)id);
+        var level = Integrity.Of((int)id, out var error);
 
         if (level is null or >= IntegrityLevel.High)
         {
-            problem = level == null ? "the shell's token cannot be read" : $"the shell itself runs at {level} integrity";
+            problem = level == null
+                ? $"the token of the shell (explorer, process {id}) cannot be read ({LaunchPolicy.ErrorText(error, SystemText(error))})"
+                : $"the shell (explorer, process {id}) itself runs at {level} integrity, so its token would start the app elevated";
             return 0;
         }
 
@@ -308,6 +332,11 @@ public static class AppLauncher
             Native.CloseHandle(created.Process);
         }
     }
+
+    /// <summary>
+    /// The system's text for a Win32 error (a <see cref="Win32Exception"/> made with its own message keeps only that).
+    /// </summary>
+    private static string? SystemText(int code) => code == 0 ? null : new Win32Exception(code).Message;
 
     /// <summary>
     /// CreateProcess may write into the command line, so it gets its own terminated copy.

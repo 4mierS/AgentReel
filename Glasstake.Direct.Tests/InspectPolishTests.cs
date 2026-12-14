@@ -208,7 +208,7 @@ public class InspectPolishTests
 /// runner the app must run at medium integrity; not elevated, it is a plain child. Windows CI only.
 /// </summary>
 [Collection("Desktop")]
-public class InspectLaunchSampleTests
+public class InspectLaunchSampleTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly string SampleApp = System.IO.Path.Combine(AppContext.BaseDirectory, "Glasstake.Direct.SampleApp.exe");
 
@@ -217,13 +217,25 @@ public class InspectLaunchSampleTests
     {
         int id;
 
+        //The player's way on this machine: ShotPlayer.LaunchAsync calls AppLauncher.Start with the list's app (P26).
+        var player = AppLauncher.Start(new AppTarget(SampleApp, null, "Glasstake Sample"), output.WriteLine, output.WriteLine);
+        output.WriteLine($"Player: {player.Mode}, {player.Integrity}; {player.FallbackNote ?? "first way worked"}");
+        Kill(player.Process);
+
         using (var inspector = await AppInspector.OpenAsync(new InspectRequest(SampleApp)))
         {
             id = inspector.ProcessId;
             var note = inspector.LaunchNote;
+            output.WriteLine($"Inspect: {note}");
 
             Assert.NotNull(note);
             Assert.False(InspectLaunch.IsWarning(note!), note);
+
+            //P26: inspect takes the player's way, and a fallback says why the earlier ways failed.
+            Assert.Equal(player.Mode, inspector.LaunchMode);
+
+            if (player.FallbackNote != null)
+                Assert.Contains("earlier ways did not work: ", note);
 
             if (Integrity.IsElevated())
             {
@@ -245,6 +257,21 @@ public class InspectLaunchSampleTests
             await Task.Delay(200);
 
         Assert.False(Running(id));
+    }
+
+    private static void Kill(System.Diagnostics.Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+                process.Kill(true);
+
+            process.WaitForExit(5000);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            //Gone meanwhile.
+        }
     }
 
     private static bool Running(int id)

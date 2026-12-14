@@ -74,6 +74,35 @@ public static class LaunchPolicy
     }
 
     /// <summary>
+    /// A Win32 error for a log line: "error 1314, A required privilege is not held by the client." (the system's text
+    /// when given), "no Win32 error" for 0.
+    /// </summary>
+    public static string ErrorText(int code, string? system = null)
+    {
+        if (code == 0)
+            return "no Win32 error";
+
+        var text = system?.Trim();
+        return string.IsNullOrEmpty(text) ? $"error {code}" : $"error {code}, {text}";
+    }
+
+    /// <summary>
+    /// One way that did not work: "ShellToken: CreateProcessWithTokenW failed (error 5, Access is denied.)".
+    /// </summary>
+    public static string Failure(LaunchMode mode, string what, int code, string? system = null) =>
+        $"{mode}: {what} ({ErrorText(code, system)})";
+
+    /// <summary>
+    /// The line for a launch that worked through a later way: which way it used and why each earlier way did not work
+    /// (dogfood P26: inspect said "basic-user token" without a reason). Null when the first way worked, nothing was
+    /// lowered, or the app stayed elevated (<see cref="Warning"/> covers that).
+    /// </summary>
+    public static string? FallbackNote(LaunchMode mode, IReadOnlyList<string> failures) =>
+        failures.Count == 0 || mode is LaunchMode.Normal or LaunchMode.Elevated
+            ? null
+            : $"Started the app through {mode}; earlier ways did not work: {string.Join("; ", failures)}.";
+
+    /// <summary>
     /// The warning for a run whose app stays elevated although Glasstake tried to lower it; null when nothing is wrong.
     /// </summary>
     public static string? Warning(bool lowered, LaunchMode mode, IReadOnlyList<string> failures) =>
