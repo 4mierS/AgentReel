@@ -50,7 +50,9 @@ public sealed record ShotTake(string ShotList, DateTime Filmed, Box Region, IRea
             return null;
 
         var rest = steps.SkipWhile(s => !ReferenceEquals(s, failed)).Skip(1).Count(c => !c.Played);
-        return $"Filming stopped at step \"{failed.StepId}\" ({failed.Action.ToString().ToLowerInvariant()}): {failed.Error ?? "it did not play"}." +
+        //Errors are sentences already ("… was not found."): one full stop.
+        var why = (failed.Error ?? "it did not play").TrimEnd();
+        return $"Filming stopped at step \"{failed.StepId}\" ({failed.Action.ToString().ToLowerInvariant()}): {why}{(why.EndsWith('.') || why.EndsWith('!') || why.EndsWith('?') ? "" : ".")}" +
                (rest == 0 ? "" : $" {rest} later {(rest == 1 ? "step was" : "steps were")} not played.");
     }
 

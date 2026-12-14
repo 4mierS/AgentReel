@@ -18,7 +18,11 @@ public sealed class FailSafeTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "glasstake-failsafe-" + Guid.NewGuid().ToString("N"));
 
-    public FailSafeTests() => Program.WriteJobSummary = false;
+    public FailSafeTests()
+    {
+        Program.WriteJobSummary = false;
+        Directory.CreateDirectory(_folder);
+    }
 
     public void Dispose()
     {
@@ -87,6 +91,8 @@ public sealed class FailSafeTests : IDisposable
 
         Assert.Equal("Filming stopped at step \"name\" (type): Edit #NameBox was not found. 2 later steps were not played.", failure);
         Assert.Null(ShotTake.FailureOf(GoodSteps()));
+        Assert.Equal("Filming stopped at step \"name\" (type): it timed out. 2 later steps were not played.",
+            ShotTake.FailureOf(StoppedSteps().Select(s => s.StepId == "name" ? s with { Error = "it timed out" } : s).ToList()));
 
         var take = Take("list", StoppedSteps());
         Assert.True(take.Failed);
