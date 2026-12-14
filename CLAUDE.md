@@ -189,6 +189,14 @@ Done (all merged and pushed):
   Tools > Password Generator filmed, 7-Zip green on both releases; Notepad++ menus (P11) not judged because its
   updater dialog took the foreground (fixed in setup, not re-run); KeePassXC Entries > New Entry… does not trigger.
   Follow-ups P17–P23 in `docs/dogfood.md`.
+- Wave 7 (2026-12-14, PRs #36–#38): V2 text caret masked in visual drift (caret rect and focused field per step
+  frame, P22); M2 stray popup-item copies dropped (P18), mouse fallback when a popup leaf's Invoke does nothing (P19),
+  `waitFor`/`expect` need exact or >=0.9 names (P23); I4 inspect launches non-elevated (P17), fewer mask suggestions
+  (P21), KeePassXC hint names `--allow-screencapture` (P20). D5 dogfood run 4 (#39, run 49411682372): Notepad++ menu
+  items play on both releases (P11 resolved), 7-Zip masks 41 → 12 useful, KeePassXC unlock unchanged vs. itself.
+  Open: P25 Win32 list item in Notepad++ Preferences reports Done but the page does not switch (blocker), P26 inspect
+  gets a basic-user token instead of the shell token, P27 stray Qt popup copies, P28 mask for generated passwords;
+  KeePassXC new-entry shot list fixed after the run, not re-run.
 - CI rule (Amir): sessions do not push or dispatch while iterating; one push and one demo run at the end.
 
 Known limits: real keyboard input during a run lands in the app (re-shoot in a VM/CI); a step whose element is in a
