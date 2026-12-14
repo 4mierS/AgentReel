@@ -358,3 +358,81 @@ used F41–F43, so this run's findings start at **F44**; V2 proposed P24, so new
   probe keeps the CLI's output and says in the summary whether X1's message names `--allow-screencapture` (I4 P20);
   a step compares the generator suggestions with the hand masks; headers per check in the step summary.
 - **Product code**: none changed.
+
+### Results
+
+Run [49411682372](https://github.com/4mierS/AgentReel/actions/runs/49411682372) on `b3b7e0a` (one dispatch, all three
+jobs green by design). Build [49411679341](https://github.com/4mierS/AgentReel/actions/runs/49411679341) on PR #39:
+green. Read from the job logs (the artifacts could not be downloaded from the cloud session; the scripts print what is
+needed). Every filmed app ran **as a normal user**. Exit codes: 0 fine, 1 error / no baseline, 2 needs a person.
+
+| App | Video | Baseline | Film | Guide | Check vs. same release | Check vs. new release (+ re-shoot) |
+|---|---|---|---|---|---|---|
+| Notepad++ 8.6.9 → 8.7.9 | word-wrap (`View` → `Word wrap`) | 0 | 0 (16 frames, 3.4 s) | 0 | **unchanged** | changed (text area and margin look different, 47 %); re-shot 4/4 edits, pending approval |
+| | find (`Search` → `Find...`, dialog) | 0 | 0 (20 frames, 5.2 s) | 0 | **unchanged** | changed (`find` menu item 373→346 px wide, popup size, `Find Next` area, text area); re-shot 6/6 edits, pending approval |
+| | dark-mode (`Settings` → `Preferences...`, list, radio) | 2 (3/5 snapshots) | 2, stopped at `dark` | 2, refused | broken (F45) | broken (F45) |
+| 7-Zip 24.08 → 25.01 | create-folder | 0 | 0 | 0 | **unchanged** | **unchanged** |
+| | options (grid lines) | 0 | 0 | 0 | **unchanged** | **changed, correct** (`grid` 420→450 px, `ok` +30 px); re-shot 6/6 edits, pending approval |
+| | benchmark (7zG.exe) | 0 | 0 | 0 | **unchanged** (12 masks from 12 suggestions) | **changed, correct** (version label, 21×9 px at 471,394); re-shot 5/5 edits, pending approval |
+| KeePassXC 2.7.9 → 2.7.10 | unlock | 0 (3/3) | 0 (15 frames, 3.5 s) | 0 | **unchanged** (caret masked, F39 gone) | changed, correct (redesign); re-shot 4/4 edits, pending approval |
+| | new-entry (`Entries` → `New Entry…`) | 2 (2/6) | 2, stopped at `title` | 2, refused | broken: `title`, `url`… not found (shot list, F53); `saved` fails honestly (F52) | broken (same) |
+| | generator (`Tools` → `Password Generator`) | 0 (3/3) | 0 (17 frames, 4.9 s) | 0 | **unchanged** (4 hand masks) | changed (redesign, `close` −10 px); re-shot 5/5 edits, pending approval |
+| KeePassXC capture probe (X1) | unlock, KeePassXC as shipped | – | 2 at `open`, the message names `--allow-screencapture` | – | – | – |
+
+Window watcher, all phases and apps: **0 titles with "[Administrator]"**; every app via **ShellToken** at **Medium**
+(7zG.exe a Medium child of 7zFM). Inspect: **0 "[Administrator]" titles in all 26 launched dumps**, launch line
+"Launched with a basic-user token (administrators denied, Medium integrity)" (F50). No program left running.
+
+In short: **P11 is resolved: Notepad++'s Win32 menu items play end to end** (`Word wrap`, `Find...`, `Preferences...`)
+on both releases, non-elevated, once the updater is removed. **I4 works**: inspect runs non-elevated, the 7-Zip mask
+noise is gone (41 → 12 suggestions, all 12 useful), the KeePassXC generator suggestions match the hand masks, the
+X1 hint names `--allow-screencapture`. **V2 works**: KeePassXC unlock is unchanged against its own release, the caret
+is masked (also Notepad++'s), F39's second area did not appear. **M2**: waits no longer take a fuzzy name (P23); the
+stray popup copies are still listed on Qt (P18 open); `Entries > New Entry…` opens the entry editor in inspect, the
+player's run failed on the shot list's field names (fixed after the run, not re-run). New blocker: a Win32 list item in a dialog
+reports Done but its page does not switch (F45, P25).
+
+#### Findings (Run 4)
+
+| # | App, step | Symptom | Cause | Severity | Status |
+|---|---|---|---|---|---|
+| F44 | Notepad++ 8.6.9/8.7.9, word-wrap, find, dark-mode | `view`/`wrap`, `search`/`find`, `settings`/`preferences` all "Done via Name" in baseline, film and both checks; the `Find` and `Preferences` dialogs open. Watcher: the `#32768` popup appears, no "Notepad++ Update Available" window. | D4's setup removes `updater\GUP.exe` (F32); U2's cursor restore and Expand before Invoke. | – | **P11 resolved.** |
+| F45 | Notepad++, dark-mode, `category` (ListItem "Dark Mode" in the Preferences list) | Done (name score 95), but `dark` (RadioButton "Dark mode") is never found; the `preferences` and `category` frames are identical (the new-release check groups them with the same areas), so the page did not switch. Inspect lists only the General page's controls (hidden pages are not in the tree). | Most likely the item is selected through UIA (SelectionItem) without the list's change notification (`LBN_SELCHANGE`), so the dialog never shows the page: the F36 pattern for list items. Which pattern the player used is not in the logs. | blocker (Win32 list-driven dialogs) | P25. |
+| F46 | Notepad++ 8.6.9 → 8.7.9 | word-wrap and find "changed": text area 925×109 at 69,77 and a 7 px column at x 34 (score 47 %), find's menu item and dialog sizes. Same-release check: unchanged. | A different text rendering/margin in 8.7.9 (not looked at: no artifacts). | – | Correct as far as the numbers go; re-shot, pending approval. |
+| F47 | 7-Zip, all lists, both releases | As Run 3: every step played, 7zG.exe followed; same release unchanged, new release: grid-lines and the benchmark version label changed and re-shot with every edit. | – | – | **Works** (third run in a row). |
+| F48 | I4 mask suggestions, 7-Zip | Benchmark (7zG): 12 suggestions (10 measurements, 2 machine lines), 0 optional, all 12 find their element and were taken (Run 3: 41, 29 dictionary-size items). File-list dumps: 4 suggestions (file dates `Edit "2026-12-14 22:43"`), none with a locator ("use a pixel mask"). Options: 5. | I4's fixed-choice rule. | – | **P21 resolved** for 7-Zip. |
+| F49 | I4 mask suggestions, KeePassXC generator | 3 suggestions: `entropyLabel` ("Entropy: 93.45 bit", measurement), `strengthLabel` ("Password Quality: Good", optional), `entropyProgressBar` (optional); all three are among D4's hand masks. Not suggested: the generated password itself (`editNewPassword`, a Group). Same-release check unchanged with the 4 hand masks. Entry editor: 1 optional (its quality bar). | Value types only (Group is not one). | – | **P21 resolved**; the generated value is a gap for P28. |
+| F50 | I4 inspect launch | All 26 launched dumps: "Launched with a basic-user token (administrators denied, Medium integrity), as a shot list run starts it."; 0 titles with "[Administrator]". The player, same runner: ShellToken (watcher). | Inspect does not get the shell token (E1's first way) where the player does; reason not known. Medium either way. | friction | **P17 resolved**; the difference: P26. |
+| F51 | KeePassXC 2.7.9, capture probe | `open (Launch): Failed – … excluded from screen capture (display affinity WDA_EXCLUDEFROMCAPTURE)… KeePassXC allows it when started with the command-line option --allow-screencapture: add it to the shot list's app.arguments (glasstake inspect: --args "--allow-screencapture"). Its menu item View > "Allow Screen Capture" is not kept after a restart.` Affinity 0x11. | I4's hint. | – | **P20 resolved.** |
+| F52 | KeePassXC, new-entry, `saved` (`waitFor` "Example bank") | Both checks: `"Example bank" was not found. The closest was TreeItem "Example mail" (name 75 % similar), not taken: a waitFor or expect needs the exact name.` | M2's exact-name waits. | – | **P23 resolved.** |
+| F53 | KeePassXC, new-entry, `title` | The player: `new` Done (via Name in the baseline, via AutomationId in film/check), then `Edit "Title" was not found`; the main title does not change either way. Inspect on an unlocked database (`--pw-stdin`, attached): `Entries > New Entry...` opens the editor ("Passwords • Add entry"); its title edit is `Edit "Title field"` (`…container.titleEdit`), the user name is `ComboBox "Username field"` whose inner edit has no name or id. | The shot list's targets were guesses (never inspected, F36). Whether the player's click opened the editor is not visible in the logs. | blocker (shot list) | Shot list fixed after the run (title by automation id, the URL edit instead of the user name); **not re-run**. |
+| F54 | KeePassXC `QMenu` popups, inspect | With the Entries popup open (dump `2-Entries`), every item is still listed twice: in the popup (`[62,26 264×23]`) and as a stray copy under the status bar (`[0,0 264×23]`), "ambiguous". The player's `new` and `generator` steps match "via AutomationId" in film and check. | M2's stray-copy rule does not fire on Qt's popup (maybe the popup's window box, with its drop shadow, does not give the expected origin; not diagnosed). | risk | **P18 open.** |
+| F55 | V2 caret, KeePassXC unlock and Notepad++ | KeePassXC unlock vs. 2.7.9: all 4 steps unchanged, "text caret" masked on `open` and `password`. Notepad++: caret masked on most steps (Scintilla), all unchanged. F39's 11×12 px area at the `unlock` step did not appear (unchanged, score 0). | V2. | – | **P22 resolved.** P24 not reproduced in this run. |
+| F56 | KeePassXC 2.7.9 → 2.7.10 | unlock and generator changed (redesign) and re-shot with every edit, pending approval; new-entry's menu popup is narrower (264→236 px). | Real UI changes. | – | **Correct.** |
+| F57 | inspect.ps1, KeePassXC 2.7.10 unlocked | The second `--pw-stdin` start showed no window within 15 s (title ""), so the editor dump on 2.7.10 is missing. | Script timing (single instance). | info | Waits for the previous instance and up to 30 s now. |
+
+#### Status of P11 and P17–P24
+
+| Id | Status after run 4 |
+|---|---|
+| P11 | **Resolved** (F44). |
+| P17 | **Resolved** (F50); inspect's launch way differs from the player's: P26. |
+| P18 | **Open** (F54): the stray copies are still walked on Qt popups. |
+| P19 | **Half resolved**: inspect's click (the same `Uia.Click`) opens the entry editor (F53); the player's run failed on the shot list's field names, fixed after the run but **not re-run**. |
+| P20 | **Resolved** (F51). |
+| P21 | **Resolved** (F48, F49); gap: P28. |
+| P22 | **Resolved** (F55). |
+| P23 | **Resolved** (F52). |
+| P24 | Not reproduced (F55); keep as a watch item, no task yet. |
+
+#### Proposed tasks (Run 4)
+
+| Id | Task | Why | Estimate |
+|---|---|---|---|
+| P25 | Win32 list items that drive a dialog page: after selecting a ListItem by pattern, check that something happened (window content or a new child) and otherwise fall back to the guarded mouse click (M2's rule for menu items); report the pattern used in the step result. | F45 | S |
+| P26 | `AppInspector` should start the app the way the player does (ShellToken first); find out why it falls back to the basic-user token, and print the reason. | F50 | XS |
+| P27 | P18 on Qt: log the popup window box, the twin's box and the copy's box when a stray copy survives; fix the origin (drop shadow) in `PopupItems.StrayCopies`. | F54 | S |
+| P28 | Mask suggestions for generated values that are not text elements (a Group/Edit holding a random password next to an entropy value): optional suggestion. | F49 | XS |
+
+After the run (owned files only, not re-run): KeePassXC new-entry's `title`/`url` locators from the editor inspect
+(F53) and `inspect.ps1`'s wait for the previous KeePassXC instance (F57). A KeePassXC-only dispatch would close P19.

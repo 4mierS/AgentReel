@@ -98,6 +98,10 @@ if ($Helper) {
 if ($Unlocked) {
   $process = [IO.Path]::GetFileNameWithoutExtension($env:APP_EXE)
   foreach ($path in $Unlocked.Split(';')) {
+    # KeePassXC is single-instance: let the previous one be gone before the next start (Run 4: the second start on
+    # 2.7.10 showed no window within 15 s).
+    Stop-AppProcesses
+    Start-Sleep -Seconds 1
     if ($Reset) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Reset | Out-Null }
     $name = 'unlocked-' + ($(if ($path -eq '-') { 'start' } else { $path }) -replace '[^A-Za-z0-9]+', '-').Trim('-')
     Write-Host "################ inspect on the unlocked database: $(if ($path -eq '-') { '(no clicks)' } else { $path })"
@@ -109,7 +113,7 @@ if ($Unlocked) {
     $app.StandardInput.WriteLine($env:KPXC_PASSWORD)
     $app.StandardInput.Close()
     $open = $false
-    foreach ($i in 1..30) {
+    foreach ($i in 1..60) {
       Start-Sleep -Milliseconds 500
       $app.Refresh()
       $title = $app.MainWindowTitle

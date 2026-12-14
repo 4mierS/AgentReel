@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "kpxc-new-entry",
-  "description": "KeePassXC (Qt): add an entry with Entries > New Entry… (a Qt menu bar and its QMenu popup, Run 2 F27 / U2 P14; then the entry editor). The database is unlocked in the setup, not on film. D3/D4 dogfooding.",
+  "description": "KeePassXC (Qt): add an entry with Entries > New Entry… (a Qt menu bar and its QMenu popup, Run 2 F27 / U2 P14; then the entry editor; its fields from the D5 inspect of the editor: the title edit is named \"Title field\", the user name is an editable combo whose inner edit has no locator, so the list types the URL). The database is unlocked in the setup, not on film. D3/D4 dogfooding.",
   "app": { "path": "KeePassXC.exe", "arguments": "dogfood.kdbx", "windowTitle": "KeePassXC" },
   "setup": {
     "commands": [
@@ -17,8 +17,8 @@
     { "id": "open", "action": "launch" },
     { "id": "entries", "action": "click", "target": { "name": "Entries", "controlType": "MenuItem" }, "caption": "Open the Entries menu" },
     { "id": "new", "action": "click", "target": { "name": "New Entry…", "controlType": "MenuItem" }, "caption": "Click New Entry…" },
-    { "id": "title", "action": "type", "target": { "name": "Title", "controlType": "Edit" }, "text": "Example bank", "caption": "Give the entry a title" },
-    { "id": "username", "action": "type", "target": { "name": "Username", "controlType": "Edit" }, "text": "demo-user", "caption": "Type the user name" },
+    { "id": "title", "action": "type", "target": { "automationId": "editEntryWidget.stackedWidget.EditEntryWidgetMain.qt_scrollarea_viewport.container.titleEdit", "controlType": "Edit" }, "text": "Example bank", "caption": "Give the entry a title" },
+    { "id": "url", "action": "type", "target": { "automationId": "editEntryWidget.stackedWidget.EditEntryWidgetMain.qt_scrollarea_viewport.container.urlEdit", "controlType": "Edit" }, "text": "https://bank.example.com", "caption": "Type the web address" },
     { "id": "ok", "action": "click", "target": { "name": "OK", "controlType": "Button" }, "caption": "Click OK" },
     { "id": "saved", "action": "waitFor", "target": { "name": "Example bank" }, "ms": 5000, "caption": "The new entry is in the list" }
   ]
