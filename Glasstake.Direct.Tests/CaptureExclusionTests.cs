@@ -64,7 +64,10 @@ public class CaptureRulesTests
         Assert.Contains("\"Passwords.kdbx - KeePassXC\" (KeePassXC.exe)", message);
         Assert.Contains("WDA_EXCLUDEFROMCAPTURE", message);
         Assert.Contains("black", message);
-        Assert.Contains("Settings > Security, \"Allow screen capture\"", message);
+        //P20 (F37): the command-line option is what worked; the menu item does not survive the app's restart.
+        Assert.Contains("--allow-screencapture", message);
+        Assert.Contains("app.arguments", message);
+        Assert.DoesNotContain("Settings > Security", message);
     }
 
     [Fact]

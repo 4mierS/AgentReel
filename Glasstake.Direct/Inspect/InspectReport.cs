@@ -58,6 +58,11 @@ public sealed record InspectReport(
     /// Set when windows of the app are excluded from screen capture (<see cref="Capture.CaptureExclusion"/>).
     /// </summary>
     public string? CaptureNote { get; init; }
+
+    /// <summary>
+    /// How the inspector started the app (<see cref="InspectLaunch"/>); null when it attached to a running one.
+    /// </summary>
+    public string? Launch { get; init; }
 }
 
 /// <summary>
@@ -156,7 +161,7 @@ public static partial class Inspector
             .Select(s => new InspectedElement(new ElementInfo(s.AutomationId, s.Name, s.ControlType, s.ClassName, s.Path ?? [], s.Bounds, s.Window ?? ""), s.Enabled, s.Offscreen))
             .ToList();
 
-        return Build(saved.ProcessId, saved.ProcessName, elements, saved.Clicked ?? [], null, masks) with { Total = saved.Total, Truncated = saved.Truncated };
+        return Build(saved.ProcessId, saved.ProcessName, elements, saved.Clicked ?? [], null, masks) with { Total = saved.Total, Truncated = saved.Truncated, CaptureNote = saved.CaptureNote, Launch = saved.Launch };
     }
 
     /// <summary>

@@ -49,6 +49,9 @@ public static class InspectFormat
 
         text.AppendLine(report.Truncated ? $" (stopped at {report.Total}; open less of the app)" : "");
 
+        if (report.Launch != null)
+            text.AppendLine((InspectLaunch.IsWarning(report.Launch) ? "! " : "") + report.Launch);
+
         if (report.CaptureNote != null)
             text.AppendLine("! " + report.CaptureNote);
 
@@ -120,8 +123,10 @@ public static class InspectFormat
             return;
         }
 
-        text.Append(CultureInfo.InvariantCulture, $"Suggested element masks ({masks.Count}): values that look like they change between runs or machines. ");
-        text.AppendLine("Confirm each, then add it to the shot list's \"masks\" with the \"step\" that shows it.");
+        var optional = masks.Count(c => c.Optional);
+        text.Append(CultureInfo.InvariantCulture, $"Suggested element masks ({masks.Count}{(optional > 0 ? $", {optional} optional" : "")}): values that look like they change between runs or machines. ");
+        text.AppendLine("Confirm each, then add it to the shot list's \"masks\" with the \"step\" that shows it." +
+                        (optional > 0 ? " Optional ones change only with a value next to them: add them when they changed with it." : ""));
 
         foreach (var mask in masks)
         {
@@ -133,7 +138,7 @@ public static class InspectFormat
             if (mask.Window.Length > 0)
                 text.Append($" in \"{mask.Window}\"");
 
-            text.Append($": {mask.Kind}, {mask.Reason}");
+            text.Append(mask.Optional ? $": optional, {mask.Kind}, {mask.Reason}" : $": {mask.Kind}, {mask.Reason}");
             text.Append("  → ").AppendLine(MaskText(mask.Mask));
         }
     }
