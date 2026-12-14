@@ -27,7 +27,7 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
 {
     private readonly ShotListStore _store = new();
 
-    [McpServerTool(Name = "inspect_app", ReadOnly = true), Description("Lists the UI elements of a Windows app exactly as Glasstake's shot list matcher sees them (UI Automation, same windows and providers as a run): control type, \"name\", #automationId, .class and [x,y w×h] in its window, indented by tree depth, each with → the locator to write in a shot list step and ! notes (duplicated or empty names/ids, positional ids, a locator that would pick another element, disabled, offscreen). Grouped by window; locators of dialogs name their window. Attach to a running app (windowTitle or processId) or launch one (path). click opens menus or dialogs first, like \"View>Word wrap\" – only windows open at the end are listed. The same report as the CLI's glasstake inspect.")]
+    [McpServerTool(Name = "inspect_app", ReadOnly = true), Description("Lists the UI elements of a Windows app exactly as Glasstake's shot list matcher sees them (UI Automation, same windows and providers as a run): control type, \"name\", #automationId, .class and [x,y w×h] in its window, indented by tree depth, each with → the locator to write in a shot list step and ! notes (duplicated or empty names/ids, positional ids, a locator that would pick another element, disabled, offscreen). Grouped by window; locators of dialogs name their window. Attach to a running app (windowTitle or processId) or launch one (path); a launched app is started like a shot list run starts it (medium integrity also when Glasstake runs elevated, so no \"[Administrator]\" titles), and the report says how. click opens menus or dialogs first, like \"View>Word wrap\" – only windows open at the end are listed. The same report as the CLI's glasstake inspect.")]
     public async Task<string> InspectApp(
         [Description("Part of the app's window title, like \"Invoices\", or its process name. Either this, processId or path.")] string? windowTitle = null,
         [Description("Process id of the app.")] int? processId = null,
@@ -37,7 +37,8 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         [Description("Show only this many levels below each window.")] int? depth = null,
         [Description("Answer as JSON (all fields, full ancestor paths) instead of text.")] bool json = false,
         [Description("At most this many element lines (text only).")] int maxLines = 300,
-        [Description("Also suggest element masks for visual drift: shown values that look like they change between runs or machines (clocks, dates, numbers with units like KB/s, MIPS or %, CPU and Windows build lines), each as a shot list \"masks\" entry {\"element\":{…},\"padding\":0,\"name\":…}. Labels and version strings are left out. Show them to the user to confirm before adding any (with the \"step\" that shows the element) via save_shot_list or check_drift.")] bool masks = false,
+        [Description("Also suggest element masks for visual drift: shown values that look like they change between runs or machines (clocks, dates, numbers with units like KB/s, MIPS or %, CPU and Windows build lines), each as a shot list \"masks\" entry {\"element\":{…},\"padding\":0,\"name\":…}. Values of option lists and combo boxes (fixed choices like \"256 KB\") and labels and version strings are left out; labels whose text follows a value next to them (\"Password Quality: Excellent\") and progress bars come as optional suggestions. Show them to the user to confirm before adding any (with the \"step\" that shows the element) via save_shot_list or check_drift.")] bool masks = false,
+        [Description("Keep a launched app elevated when Glasstake runs elevated (like a shot list's app.elevated). Default: GLASSTAKE_ELEVATED, else started at medium integrity as a user would.")] bool? elevated = null,
         CancellationToken cancellationToken = default)
     {
         string? attach = processId?.ToString(CultureInfo.InvariantCulture) ?? (string.IsNullOrWhiteSpace(windowTitle) ? null : windowTitle);
@@ -52,7 +53,7 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
 
         try
         {
-            report = await AppInspector.RunAsync(new InspectRequest(path, arguments, attach, click, depth, Masks: masks), keepOpen: true, cancellationToken);
+            report = await AppInspector.RunAsync(new InspectRequest(path, arguments, attach, click, depth, Masks: masks, Elevated: elevated), keepOpen: true, cancellationToken);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or TimeoutException)
         {

@@ -32,12 +32,19 @@ internal static class InspectCommand
           --depth <n>          Show only n levels below each window (default: all).
           --masks              Also suggest element masks: shown values that look like they change between runs or
                                machines (clocks, dates, numbers with units like KB/s, MIPS or %, CPU and Windows build
-                               lines), each as a "masks" entry for the shot list. Labels and version strings are left
-                               out. Nothing is masked by itself: confirm each and add the step that shows it.
+                               lines), each as a "masks" entry for the shot list. Labels, version strings and the
+                               options of lists and combo boxes (fixed choices like "256 KB") are left out. Labels
+                               whose text follows a value next to them ("Password Quality: Excellent") and progress
+                               bars are marked optional. Nothing is masked by itself: confirm each and add the step
+                               that shows it.
           --json               Write JSON instead of text (the same fields, plus each element's full path; with
                                --masks also "masks").
           --out <file>         Write the report to a file instead of the console.
           --keep-open          Leave a launched app running.
+          --elevated           Keep a launched app elevated when glasstake runs elevated (also GLASSTAKE_ELEVATED=1).
+                               By default it is started like a shot list run starts it: with a medium-integrity token,
+                               so titles show no "[Administrator]" and the app behaves as for a user. The report's
+                               first lines say how it was started.
 
         Exit codes: 0 printed, 1 the app did not start, a click path was not found, or no element was there.
         """;
@@ -92,6 +99,7 @@ internal static class InspectCommand
         int? depth = null;
         var clicks = new List<string>();
         bool json = false, keepOpen = false, masks = false;
+        bool? elevated = null;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -106,6 +114,7 @@ internal static class InspectCommand
                 case "--json": json = true; break;
                 case "--keep-open": keepOpen = true; break;
                 case "--masks": masks = true; break;
+                case "--elevated": elevated = true; break;
                 case "--out": output = Path.GetFullPath(Value()); break;
                 case "--depth":
                     var text = Value();
@@ -125,7 +134,7 @@ internal static class InspectCommand
 
         if (report != null)
         {
-            if (app != null || attach != null || arguments != null || clicks.Count > 0 || depth != null || keepOpen)
+            if (app != null || attach != null || arguments != null || clicks.Count > 0 || depth != null || keepOpen || elevated != null)
                 throw new ArgumentException("--report reads a saved report: it takes only --masks, --json and --out.");
 
             return (new InspectRequest(Masks: masks), json, output, false, report);
@@ -137,9 +146,12 @@ internal static class InspectCommand
         if (attach != null && arguments != null)
             throw new ArgumentException("--args belongs to a launched app, not to --attach.");
 
+        if (attach != null && elevated != null)
+            throw new ArgumentException("--elevated belongs to a launched app; an attached app keeps how it was started.");
+
         foreach (var click in clicks)
             Inspector.ParsePath(click);
 
-        return (new InspectRequest(app, arguments, attach, clicks, depth, Masks: masks), json, output, keepOpen, null);
+        return (new InspectRequest(app, arguments, attach, clicks, depth, Masks: masks, Elevated: elevated), json, output, keepOpen, null);
     }
 }

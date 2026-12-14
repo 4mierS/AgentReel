@@ -13,7 +13,10 @@ namespace Glasstake.Direct.Inspect;
 /// names; "#Id" names an automation id).</param>
 /// <param name="Depth">Levels below each window to show; null shows all.</param>
 /// <param name="Masks">Also suggest element masks for changing-looking values (<see cref="InspectReport.Masks"/>).</param>
-public sealed record InspectRequest(string? App = null, string? Arguments = null, string? Attach = null, IReadOnlyList<string>? Clicks = null, int? Depth = null, int TimeoutMs = 20_000, bool Masks = false);
+/// <param name="Elevated">True keeps a launched app elevated when Glasstake is (like a shot list's <c>app.elevated</c>);
+/// null follows <c>GLASSTAKE_ELEVATED</c> (the CLI's <c>--elevated</c> sets it).</param>
+public sealed record InspectRequest(string? App = null, string? Arguments = null, string? Attach = null, IReadOnlyList<string>? Clicks = null, int? Depth = null, int TimeoutMs = 20_000, bool Masks = false,
+    bool? Elevated = null);
 
 /// <summary>
 /// Launches or attaches to an app, plays a click path and walks its UI Automation tree through <see cref="Uia"/>,
@@ -29,6 +32,11 @@ public sealed class AppInspector : IDisposable
     private readonly Process? _launched;
 
     public Uia Uia { get; }
+
+    /// <summary>
+    /// How a launched app was started (<see cref="Launch.AppLauncher"/>), for the report; null when attached.
+    /// </summary>
+    public string? LaunchNote { get; private init; }
 
     public int ProcessId => Uia.ProcessId;
 
@@ -56,10 +64,15 @@ public sealed class AppInspector : IDisposable
         if (!File.Exists(path))
             throw new FileNotFoundException($"The app was not found: '{path}'.", path);
 
-        var process = Process.Start(new ProcessStartInfo(path, request.Arguments ?? "") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path) })
-            ?? throw new InvalidOperationException($"'{path}' did not start.");
+        //Started the way a shot list run starts it (P17, F31): medium integrity also when Glasstake runs elevated, so the
+        //dump shows the same titles ("[Administrator]" only when asked for) and the same startup behaviour (updaters).
+        //The warning of a launch that stayed elevated goes into the report, not to the console or the JSON-RPC pipe.
+        string? warning = null;
+        var launched = Launch.AppLauncher.Start(new AppTarget(path, request.Arguments, Elevated: request.Elevated), text => warning = text);
+        var process = launched.Process;
 
-        var inspector = new AppInspector(new Uia(process.Id), process);
+        //The Uia follows the app's own child processes (7zG.exe), as in a run.
+        var inspector = new AppInspector(new Uia(process.Id), process) { LaunchNote = InspectLaunch.Describe(launched.Mode, launched.Integrity, warning ?? launched.Warning) };
 
         try
         {
@@ -206,7 +219,7 @@ public sealed class AppInspector : IDisposable
             foreach (var path in request.Clicks ?? [])
                 clicked.AddRange(await inspector.ClickPathAsync(path, token));
 
-            return inspector.Inspect(clicked, request.Depth, request.Masks) with { CaptureNote = Capture.CaptureExclusion.Note(inspector.ProcessId) };
+            return inspector.Inspect(clicked, request.Depth, request.Masks) with { CaptureNote = Capture.CaptureExclusion.Note(inspector.ProcessId), Launch = inspector.LaunchNote };
         }
         finally
         {
@@ -289,6 +302,16 @@ public sealed class AppInspector : IDisposable
         }
         finally
         {
+            //Helper processes the app started (7-Zip's 7zG.exe) would outlive it, as after a run.
+            try
+            {
+                Uia.Family?.CloseLeftovers();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                //Gone meanwhile.
+            }
+
             _launched.Dispose();
         }
     }

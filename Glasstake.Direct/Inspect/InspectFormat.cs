@@ -49,6 +49,9 @@ public static class InspectFormat
 
         text.AppendLine(report.Truncated ? $" (stopped at {report.Total}; open less of the app)" : "");
 
+        if (report.Launch != null)
+            text.AppendLine((InspectLaunch.IsWarning(report.Launch) ? "! " : "") + report.Launch);
+
         if (report.CaptureNote != null)
             text.AppendLine("! " + report.CaptureNote);
 
