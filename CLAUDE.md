@@ -107,7 +107,7 @@ dotnet test Glasstake.Mcp.Tests -c Release --no-build   # likewise Capture/Expor
   drift against `--v2` → reshoot with anchored edits → uploads report and MP4s. First run 39839847094 (2026-10-22)
   green: drift 3 unchanged/1 moved/1 changed/1 missing, 3 of 4 edits carried over, real pixels in the crops.
 
-## Status (2026-12-13)
+## Status (2026-12-14)
 
 Done (all merged and pushed):
 - MCP server, capture, own project model and storage, own export (no FFmpeg), Studio review window, session window,
@@ -170,6 +170,14 @@ Done (all merged and pushed):
   refuses, `MatchKind.OnlyOfType`; first real app update re-shot end to end (7-Zip grid lines). Open blockers: menu
   popup items (P10), dialogs in child processes like 7zG.exe (P9), film plays on after a failed step (P1), element
   masks against volatile list content (P6), `glasstake inspect` (P3).
+- Wave 5 (2026-12-14, PRs #22–#25), dogfood blockers: U1 reach (`Uia.TopWindows` includes open popup menus, P10;
+  `Glasstake.Direct/Processes/` follows the app's child processes from its folder, e.g. 7zG.exe, and closes leftovers
+  after the run, P9; positional menu ids lose to names, P5); F1 fail safely (`film`/`reshoot` stop at the first failed
+  step, the take is kept and marked `failure`, guides/publish refuse failed takes unless forced, baseline reports which
+  steps got a snapshot; P1/P2/P4); I2 `glasstake inspect <exe> [--click "View>Word wrap"] [--json]`, shared with MCP
+  `inspect_app` (`Glasstake.Direct/Inspect/`, suggested locators, P3); V1 element masks for visual drift (a mask names
+  a locator, its bounds are saved per step frame in steps.json, P6). Checked by Windows CI only; not yet against the
+  real apps (that is D3).
 - CI rule (Amir): sessions do not push or dispatch while iterating; one push and one demo run at the end.
 
 Known limits: real keyboard input during a run lands in the app (re-shoot in a VM/CI); a step whose element is in a
