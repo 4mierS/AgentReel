@@ -204,7 +204,7 @@ public static class Program
         var baseline = Path.Combine(folder, ShotListStore.BaselineFolder);
 
         //The look is compared only when the baseline has step frames (taken by 'glasstake baseline' since B3).
-        var visual = StepFrames.Exist(baseline) ? (baseline, new VisualOptions()) : ((string, VisualOptions)?)null;
+        var visual = StepFrames.Exist(baseline) ? (baseline, new VisualOptions { Masks = list.Masks ?? [] }) : ((string, VisualOptions)?)null;
         var report = await StructuralCheck.RunDriftAsync(list, folder, output, options.StepDelayMs ?? 300, visual: visual);
 
         if (visual == null)

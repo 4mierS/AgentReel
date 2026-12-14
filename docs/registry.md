@@ -54,8 +54,52 @@ Per video:
 | `publish` | no | `{ "target", "path", … }`. `target` is required when `publish` is set (e.g. `docs-repo`); other settings are kept for the publishing adapter (package C). |
 | `approval` | no | `always` (default): a person approves every new take. `auto-below-threshold`: approve automatically when the visual drift stays below `visualThreshold` (needs `visualThreshold`; used by B4). |
 | `visualThreshold` | no | 0–100: percentage of a step frame that may change before the step counts as changed (visual drift, B2). |
-| `masks` | no | Areas the visual compare ignores: `{ "x", "y", "width", "height", "step" }` in pixels of the step frame; `step` limits a mask to one step. |
+| `masks` | no | Areas the visual compare ignores: pixel boxes `{ "x", "y", "width", "height" }` in pixels of the step frame, or elements `{ "element": { locator }, "padding" }` that follow layout moves. Optional `step` limits a mask to one step, `name` labels it in reports. See [Masks](#masks). |
 | `blockRelease` | no | Default `false`: a video that needs a person never blocks the release. `true` marks it `blocksRelease` in the check result (the pipeline wrapper, B4, decides what to do with it). |
+
+### Masks
+
+Masks hide parts of the step frames from the visual compare: a clock, the signed-in user, the dates in a file list,
+benchmark numbers. A mask is one of:
+
+| Kind | Shape | Use |
+|---|---|---|
+| Pixel mask | `{ "x", "y", "width", "height" }` in pixels of the step frame (window top-left = 0,0) | Content at a fixed place in a window of fixed size. |
+| Element mask | `{ "element": { "automationId", "name", "controlType", "className", "window" }, "padding": 0 }` | Content inside an element that may move (a list, a status bar field). Same locator shape as a shot list step's `target`; it needs an `automationId`, `name` or `controlType`, and no `x`/`y`/`width`/`height`. |
+
+Both take `step` (only that step's frame; default every step) and `name` (the label in visual.json and warnings;
+default the locator, e.g. `List #1001`, or the box). `padding` grows an element mask by that many pixels on every
+side; a negative padding shrinks it, which masks a field's text but keeps its border compared.
+
+```json
+"masks": [
+  { "x": 1200, "y": 8, "width": 90, "height": 20, "name": "clock" },
+  { "element": { "controlType": "List", "automationId": "1001" }, "padding": 2, "name": "file list" },
+  { "element": { "name": "Speed", "controlType": "Edit", "window": "Benchmark" }, "padding": -3, "step": "benchmark" }
+]
+```
+
+How element masks work: whenever a run saves step frames (`glasstake baseline`, `drift`, `check`, MCP
+`run_shot_list` with `baseline`, `check_drift`), the player looks up every element mask that applies to the step right
+after taking the frame and stores the element's bounds in frame pixels with the frame in `steps/steps.json`
+(`"elements": [ { "mask": "<name or locator>", "bounds": { "x", "y", "width", "height" } } ]`, or `"note"` instead of
+`bounds` when it was not found or lies in another window than the frame shows). steps.json files without `elements`
+still load. The compare needs no live app: it masks the element where it was in the baseline frame and where it is in
+this run's frame (the compare is pixel by pixel, so both places are ignored in both frames).
+
+When the element is missing from one frame, the mask uses the other frame's bounds; missing from both, nothing is
+masked. Either way visual.json lists a warning on the step (`"warnings"`), and `glasstake check` adds one warning to
+the video. A mask added after the baseline was taken has no baseline bounds (warning: run the baseline again).
+
+Where to declare them: the registry's `masks` (per video) or the shot list's own `masks` (same shape, in
+`shotlist.json`). The registry's masks are added to the shot list's for `glasstake check`. Only the shot list's masks
+are known to `glasstake baseline` (it does not read the registry), so element masks that must follow a move between
+the baseline and later runs belong in the shot list. The MCP tool `check_drift` takes extra masks in its `masks`
+parameter, in the same shape.
+
+visual.json lists the masks applied to every step: `"masked": [ { "mask", "before", "after" } ]` with the box each
+hid in the baseline frame and in this run's frame (padded and clipped; missing when there was none). The diff
+pictures hatch masked pixels in blue on both sides.
 
 Unknown properties are errors (catches typos such as `shotlist`), except inside `publish`. Comments and trailing
 commas are allowed. The loader reports every problem at once, each with its place:

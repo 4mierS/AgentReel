@@ -71,6 +71,17 @@ public static partial class Crops
     }
 
     /// <summary>
+    /// The screen position of the window's top-left corner: pixel 0,0 of <see cref="Render"/>.
+    /// </summary>
+    internal static bool WindowOrigin(IntPtr hwnd, out int x, out int y)
+    {
+        var ok = GetWindowRect(hwnd, out var rect);
+        x = rect.Left;
+        y = rect.Top;
+        return ok;
+    }
+
+    /// <summary>
     /// The whole window as the user sees it (PrintWindow, so overlapping windows do not show).
     /// </summary>
     internal static BitmapSource? Render(IntPtr hwnd)

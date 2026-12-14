@@ -259,7 +259,7 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
                         await Task.Delay(step.Action == ShotAction.Pause ? 0 : _options.StepDelayMs, token);
 
                     if (frames != null && uia != null && result.Status == StepStatus.Done)
-                        SaveFrame(frames, uia, step, watch.ElapsedMilliseconds);
+                        SaveFrame(frames, uia, step, watch.ElapsedMilliseconds, ElementMasks.For(list.Masks, step.Id));
 
                     result = result with { EndMs = watch.ElapsedMilliseconds };
                 }
@@ -447,14 +447,14 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
 
     /// <summary>
     /// A step frame is a by-product: a window that cannot be rendered (closed meanwhile, the app gone) leaves the step
-    /// without one, and visual drift reports it as such.
+    /// without one, and visual drift reports it as such. The bounds of the step's element masks are saved with it.
     /// </summary>
-    private static void SaveFrame(StepFrames frames, Uia uia, ShotStep step, long elapsedMs)
+    private static void SaveFrame(StepFrames frames, Uia uia, ShotStep step, long elapsedMs, IReadOnlyList<VisualMask> masks)
     {
         try
         {
-            if (WindowFrames.Capture(uia.ProcessIds) is { } frame)
-                frames.Add(step.Id, frame, elapsedMs);
+            if (WindowFrames.CaptureStep(uia, masks) is var (frame, elements))
+                frames.Add(step.Id, frame, elapsedMs, elements);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Runtime.InteropServices.ExternalException)
         {

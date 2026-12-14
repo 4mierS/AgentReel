@@ -191,7 +191,7 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         [Description("Leave the app open at the end (when the run launched it).")] bool keepAppOpen = false,
         [Description("Also compare how every step looks (a window frame per step) with the baseline's frames. Needs a baseline taken with step frames (run_shot_list with baseline=true).")] bool visual = true,
         [Description("Visual threshold in percent: a step looks changed when this share of the pixels in some 16×16 px area differs (beyond anti-aliasing noise). Lower = stricter.")] double visualThreshold = 3,
-        [Description("Parts of the window to ignore, as JSON: [{\"x\":1200,\"y\":8,\"width\":90,\"height\":20,\"name\":\"clock\"}] in window pixels from the top-left corner; add \"step\":\"<step id>\" to mask only that step's frame.")] string? masks = null,
+        [Description("Parts of the window to ignore, as JSON: [{\"x\":1200,\"y\":8,\"width\":90,\"height\":20,\"name\":\"clock\"}] in window pixels from the top-left corner; or by element, which follows layout moves: [{\"element\":{\"controlType\":\"List\",\"automationId\":\"files\"},\"padding\":2}] (same shape as a step target; negative padding masks only the inside). Add \"step\":\"<step id>\" to mask only that step's frame. The shot list's own masks always apply.")] string? masks = null,
         [Description("Resize the app window to the baseline's window size before step 1 (needed when this screen differs from the baseline's, or frames show as size changes).")] bool fitWindow = true,
         CancellationToken cancellationToken = default)
     {
@@ -201,6 +201,14 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
             throw new McpException($"\"{list.Name}\" has no baseline yet. Run run_shot_list with baseline=true on the build to compare against.");
 
         var options = visual ? VisualOptionsOf(visualThreshold, masks) : null;
+
+        //Element masks are located while the app plays; the shot list's masks apply as well.
+        if (options != null)
+        {
+            options = options with { Masks = (list.Masks ?? []).Concat(options.Masks).Distinct().ToList() };
+            list = list with { Masks = options.Masks };
+        }
+
         var baselineFolder = Path.Combine(_store.FolderOf(list.Name), ShotListStore.BaselineFolder);
         var compareLooks = options != null && StepFrames.Exist(baselineFolder);
 
@@ -285,8 +293,8 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
                 throw new McpException("masks is not valid JSON: " + ex.Message);
             }
 
-            if (parsed.Any(a => a.Width <= 0 || a.Height <= 0))
-                throw new McpException("Every mask needs a width and height above 0.");
+            if (parsed.Select(s => s?.Problem() ?? "must be an object").FirstOrDefault(f => f != null) is { } problem)
+                throw new McpException($"A mask is not valid: {problem}.");
         }
 
         return new VisualOptions { Threshold = threshold, Masks = parsed };
