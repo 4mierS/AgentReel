@@ -197,6 +197,13 @@ Done (all merged and pushed):
   Open: P25 Win32 list item in Notepad++ Preferences reports Done but the page does not switch (blocker), P26 inspect
   gets a basic-user token instead of the shell token, P27 stray Qt popup copies, P28 mask for generated passwords;
   KeePassXC new-entry shot list fixed after the run, not re-run.
+- Wave 8 (2026-12-14, PRs #42–#43): M3 list items that drive a page fall back to the guarded mouse click when nothing
+  in the window changed (P25), `StepResult.Via` says how each click was done, popup copies told by the Win32 window box
+  (P27); I5 `AppLauncher` records why each launch way failed (on windows-latest explorer runs at High, so runs and
+  inspect use RestrictedToken; P26), optional `generated` mask kind (P28). D6 dogfood run 5 (#44, run 49417135384):
+  9 of 9 videos play end to end on both releases and are unchanged against the same release, no "[Administrator]"
+  titles; Notepad++ dark mode and KeePassXC new entry work (P25, P19 resolved). Open: P18/P27/P30 popup items listed
+  twice in inspect, P29 `generated` mask lands on the page group instead of the password field, P31 script retry.
 - CI rule (Amir): sessions do not push or dispatch while iterating; one push and one demo run at the end.
 
 Known limits: real keyboard input during a run lands in the app (re-shoot in a VM/CI); a step whose element is in a
