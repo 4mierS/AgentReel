@@ -52,6 +52,19 @@ Ranked work for agent sessions. Only the orchestrator edits this file. Status: `
 | M1 | MCP end to end over stdio, as Claude uses it: a test (or CI step) that starts `Glasstake.Mcp.exe`, initializes with clientInfo `claude-code`, lists tools, and drives `run_shot_list` (baseline), `check_drift` (visual), `film_shot_list`, `export` (preset + style), `set_style`/`get_style`, `export_guide`, `publish` (dry run) on the WPF sample; checks every response shape and that nothing writes to stdout except JSON-RPC. Fix what breaks. | `Glasstake.Mcp.Tests/Stdio*`, fixes in `Glasstake.Mcp/` | done (#17) |
 | R1 | Fresh repo preparation (no new repo yet, no change to today's LICENSE.txt/NOTICE.md): proprietary license text draft (all rights reserved, Amir), third-party NOTICE (every NuGet/package and bundled component with its license), new README for Glasstake (what it is, install, Claude connect, CLI, pipeline action), and a step-by-step migration script/plan that creates a history-free copy (fresh `git init` of the current tree minus fork leftovers like `README.upstream.md`). Everything under `fresh-repo/` for Amir and an attorney to review. | `fresh-repo/` | done (#18) |
 
+## Wave 5 (running): dogfood blockers
+
+Source: `docs/dogfood.md` (F1–F18, P1–P10) and the final run in `docs/progress/D2.md`.
+
+| Id | Task | Owns | Status |
+|---|---|---|---|
+| U1 | Reach more of real apps: P10 popup menu items (Win32 `#32768` menus, control type Menu, skipped by `Uia.TopWindows`); P9 dialogs in child processes (follow the launched app's process tree, e.g. 7-Zip's 7zG.exe; close them all after the run so updates are not locked); P5 trust Name over a positional AutomationId for Win32 menu items if ids are positions. | `Glasstake.Direct/Uia.cs`, `Glasstake.Direct/LocatorMatcher.cs`, new `Glasstake.Direct/Processes/`, a minimal launch/cleanup hook in `ShotPlayer.cs` | open |
+| F1 | Fail safely: P1 `film`/`reshoot` stop at the first failed step (take marked failed, no further clicks; `drift`/`check` keep going); P2 `guide`, `export_guide`, `publish` refuse a take with failed steps (exit 2, list them) unless forced; P4 baseline says which steps got a snapshot and "no baseline recorded" when none. | the `ContinueOnError` path in `ShotPlayer.cs`, `Glasstake.Editing/Shots/`, `Glasstake.Editing/Guides/`, `Glasstake.Publish/`, CLI/MCP wiring for these | open |
+| I2 | P3 `glasstake inspect <exe> [--args] [--click "View>Word wrap"] [--depth n] [--json]`: the UIA tree exactly as Glasstake's matcher sees it (control type, name, automation id, window, path, suggested locator), shared with MCP `inspect_app`. | `Glasstake.Cli/InspectCommand.cs` (+ one dispatch line), new `Glasstake.Direct/Inspect/`, `inspect_app` in `Glasstake.Mcp` | open |
+| V1 | P6 masks by element: a mask names a locator (`{"element": {...}, "step": "open"}`) and follows the element's bounds in each step frame (dates in file lists, benchmark numbers, clocks); pixel masks keep working. | `Glasstake.Direct/Visual/`, mask schema in `docs/registry.md`, step-frame element bounds (minimal hook) | open |
+
+After wave 5: D3, a second dogfood run with the same apps plus one non-Win32 app (Qt or WinUI, P8), one run only.
+
 ## Later
 
 Text guide in German with translated captions; one Glasstake link that always serves the newest take; upload adapters (YouTube, help centers); Git LFS for large videos; a hosted Glasstake runner; FCPXML export for real editing in other editors.
