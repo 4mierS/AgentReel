@@ -12,11 +12,19 @@ namespace Glasstake.Direct.Visual;
 /// <param name="Width">Frame width in pixels.</param>
 /// <param name="Height">Frame height in pixels.</param>
 /// <param name="TimeMs">When the frame was taken, in milliseconds since the run started.</param>
-public sealed record StepFrame(string StepId, string File, int Width, int Height, long TimeMs);
+public sealed record StepFrame(string StepId, string File, int Width, int Height, long TimeMs)
+{
+    /// <summary>
+    /// Where the elements of the element masks that apply to the step were in this frame (<see cref="ElementMasks"/>);
+    /// null when no element mask applied. Older steps.json files have none.
+    /// </summary>
+    public IReadOnlyList<MaskElement>? Elements { get; init; }
+}
 
 /// <summary>
 /// Per-step frames of a played or filmed run, in the shared format: <c>&lt;folder&gt;/steps/&lt;step-id&gt;.png</c> plus
-/// <c>&lt;folder&gt;/steps/steps.json</c> (<c>[{ "stepId", "file", "width", "height", "timeMs" }]</c>). A baseline keeps
+/// <c>&lt;folder&gt;/steps/steps.json</c> (<c>[{ "stepId", "file", "width", "height", "timeMs", "elements"? }]</c>;
+/// <c>elements</c> lists the bounds of element masks as <c>{ "mask", "bounds"?, "note"? }</c>). A baseline keeps
 /// them in <c>baseline/steps/</c>, a drift check in its run folder's <c>steps/</c>; <see cref="VisualDrift"/> compares two
 /// such sets step by step.
 /// </summary>
@@ -88,13 +96,14 @@ public sealed class StepFrames
     /// <summary>
     /// Saves a step's frame as <c>&lt;step-id&gt;.png</c> and updates steps.json (a step played twice keeps the last).
     /// </summary>
-    public StepFrame Add(string stepId, Picture frame, long timeMs)
+    /// <param name="elements">The bounds of the step's element masks in this frame, if any applied.</param>
+    public StepFrame Add(string stepId, Picture frame, long timeMs, IReadOnlyList<MaskElement>? elements = null)
     {
         var name = FileNameOf(stepId);
         frame.Save(Path.Combine(Folder, name));
 
         _frames.RemoveAll(r => string.Equals(r.StepId, stepId, StringComparison.Ordinal));
-        var entry = new StepFrame(stepId, name, frame.Width, frame.Height, timeMs);
+        var entry = new StepFrame(stepId, name, frame.Width, frame.Height, timeMs) { Elements = elements is { Count: > 0 } ? elements : null };
         _frames.Add(entry);
         SaveIndex();
         return entry;

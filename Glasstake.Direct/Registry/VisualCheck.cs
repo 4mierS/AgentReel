@@ -32,20 +32,41 @@ public sealed class VisualCheck : IVideoCheck
         if (!StepFrames.Exist(context.OutFolder))
             return Task.FromResult(new VideoCheckOutcome([]));
 
-        var report = VisualDrift.Check(context.BaselineFolder, context.OutFolder, Options(context.Video), context.ShotList.Steps.Select(s => s.Id));
+        var report = VisualDrift.Check(context.BaselineFolder, context.OutFolder, Options(context.Video, context.ShotList), context.ShotList.Steps.Select(s => s.Id));
         Annotate(context.ShotList, context.ShotListFolder, context.OutFolder, report);
 
-        return Task.FromResult(new VideoCheckOutcome(Reasons(report), Path.Combine(context.OutFolder, VisualDriftReport.JsonFile)));
+        return Task.FromResult(new VideoCheckOutcome(Reasons(report), Path.Combine(context.OutFolder, VisualDriftReport.JsonFile), MaskWarning(report)));
     }
 
     /// <summary>
-    /// The registry's <c>visualThreshold</c> and <c>masks</c> as compare options.
+    /// The registry's <c>visualThreshold</c> and <c>masks</c> as compare options, plus the shot list's own masks.
     /// </summary>
-    public static VisualOptions Options(RegisteredVideo video) => new()
+    public static VisualOptions Options(RegisteredVideo video, ShotList? list = null) => new()
     {
         Threshold = video.VisualThreshold ?? DefaultThreshold,
-        Masks = (video.Masks ?? []).Select(s => new VisualMask(s.X, s.Y, s.Width, s.Height, s.Step)).ToList()
+        Masks = (list?.Masks ?? []).Concat((video.Masks ?? []).Select(s => s.ToVisual())).Distinct().ToList()
     };
+
+    /// <summary>
+    /// The shot list with the registry's masks for the video added to its own, so element masks are located while it
+    /// plays.
+    /// </summary>
+    public static ShotList WithMasks(ShotList list, RegisteredVideo video) => video.Masks is not { Count: > 0 } ? list : list with
+    {
+        Masks = (list.Masks ?? []).Concat(video.Masks.Select(s => s.ToVisual())).Distinct().ToList()
+    };
+
+    /// <summary>
+    /// One warning for the check result when element masks missed their element; null when all were found.
+    /// </summary>
+    public static string? MaskWarning(VisualDriftReport report)
+    {
+        var warnings = report.MaskWarnings;
+
+        return warnings.Count == 0 ? null
+            : $"{warnings.Count} element {(warnings.Count == 1 ? "mask" : "masks")} could not follow {(warnings.Count == 1 ? "its" : "their")} element: " +
+              string.Join(" ", warnings.Take(3)) + (warnings.Count > 3 ? " …" : "");
+    }
 
     /// <summary>
     /// What each step's look means for the video. A different look or window size changes it; a step that played but

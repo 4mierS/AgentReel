@@ -69,7 +69,8 @@ public sealed class RegistryCheck(IReadOnlyList<IVideoCheck> checks)
 
         try
         {
-            list = Load(registry, folder);
+            //Element masks must be known while the app plays, so their bounds are saved with every step frame.
+            list = VisualCheck.WithMasks(Load(registry, folder), video);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or ArgumentException or UnauthorizedAccessException)
         {

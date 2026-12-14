@@ -14,12 +14,17 @@ public static class WindowFrames
     /// <summary>
     /// The app's frontmost window as a frame; null when it has no visible window or it cannot be rendered.
     /// </summary>
-    public static Picture? Capture(int processId)
+    public static Picture? Capture(int processId) => CaptureWindow(processId)?.Frame;
+
+    /// <summary>
+    /// The app's frontmost window as a frame, with the window it shows.
+    /// </summary>
+    public static (Picture Frame, IntPtr Window)? CaptureWindow(int processId)
     {
         //EnumWindows lists top-level windows in z-order, frontmost first; owned dialogs are top-level windows too.
         var windows = Native.TopLevelWindows(processId);
 
-        Picture? small = null;
+        (Picture, IntPtr)? small = null;
 
         foreach (var hwnd in windows)
         {
@@ -29,11 +34,26 @@ public static class WindowFrames
                 continue;
 
             if (image.PixelWidth >= MinSide && image.PixelHeight >= MinSide)
-                return Picture.From(image);
+                return (Picture.From(image), hwnd);
 
-            small ??= Picture.From(image);
+            small ??= (Picture.From(image), hwnd);
         }
 
         return small;
+    }
+
+    /// <summary>
+    /// A step frame plus the bounds of the step's element masks in it (<see cref="ElementMasks"/>), so visual drift
+    /// can mask those elements later without the app. The bounds are taken right after the frame.
+    /// </summary>
+    internal static (Picture Frame, IReadOnlyList<MaskElement> Elements)? CaptureStep(Uia uia, IReadOnlyList<VisualMask> masks)
+    {
+        if (CaptureWindow(uia.ProcessId) is not var (frame, hwnd))
+            return null;
+
+        if (masks.Count == 0 || !Crops.WindowOrigin(hwnd, out var x, out var y))
+            return (frame, []);
+
+        return (frame, ElementMasks.Locate(uia, masks, hwnd, x, y));
     }
 }

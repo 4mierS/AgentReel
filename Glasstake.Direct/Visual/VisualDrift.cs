@@ -5,14 +5,66 @@ using System.Text.Json.Serialization;
 namespace Glasstake.Direct.Visual;
 
 /// <summary>
-/// A part of the window that visual drift ignores (a clock, the signed-in user's name, a date), in frame pixels
-/// relative to the window's top-left corner.
+/// A part of the window that visual drift ignores (a clock, the signed-in user's name, a date): either a box in frame
+/// pixels relative to the window's top-left corner, or an element (<see cref="Element"/>) that the mask follows
+/// wherever the layout puts it.
 /// </summary>
 /// <param name="Step">Only for this step id; null for every step.</param>
 /// <param name="Name">What it hides, for the report ("clock").</param>
-public sealed record VisualMask(int X, int Y, int Width, int Height, string? Step = null, string? Name = null)
+public sealed record VisualMask(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int X,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Y,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Width,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Height,
+    string? Step = null, string? Name = null)
 {
+    /// <summary>
+    /// An element instead of pixels, in the shape of a shot list target (automation id, name, control type, window).
+    /// Its bounds are recorded with every step frame (<see cref="StepFrame.Elements"/>), and the compare masks it
+    /// where it was in the baseline frame and where it is in this run's frame. X, Y, Width and Height are not used.
+    /// </summary>
+    public Locator? Element { get; init; }
+
+    /// <summary>
+    /// Pixels added around the element on every side; negative shrinks it (hide a field's text, keep its border).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Padding { get; init; }
+
     public bool AppliesTo(string stepId) => Step == null || string.Equals(Step, stepId, StringComparison.Ordinal);
+
+    /// <summary>
+    /// An element mask with a padding.
+    /// </summary>
+    public static VisualMask Of(Locator element, string? step = null, int padding = 0, string? name = null) =>
+        new(0, 0, 0, 0, step, name) { Element = element, Padding = padding };
+
+    /// <summary>
+    /// Names the mask in reports and links the element bounds recorded with a frame to it: its name, else its locator
+    /// (element masks), else its box.
+    /// </summary>
+    [JsonIgnore]
+    public string Key => !string.IsNullOrWhiteSpace(Name) ? Name : Element is { } element
+        ? element.ToString() + (string.IsNullOrEmpty(element.ClassName) ? "" : $" .{element.ClassName}")
+        : $"{Width}×{Height} at {X},{Y}";
+
+    /// <summary>
+    /// What is wrong with the mask, or null: a pixel mask needs a size, an element mask an automation id, name or
+    /// control type and no pixels.
+    /// </summary>
+    public string? Problem()
+    {
+        if (Element == null)
+            return Width <= 0 || Height <= 0 || X < 0 || Y < 0 ? "x and y must be 0 or more, width and height more than 0" : null;
+
+        if (string.IsNullOrEmpty(Element.AutomationId) && string.IsNullOrEmpty(Element.Name) && string.IsNullOrEmpty(Element.ControlType))
+            return "element needs an automationId, name or controlType";
+
+        if (X != 0 || Y != 0 || Width != 0 || Height != 0)
+            return "use either element or x/y/width/height, not both";
+
+        return Math.Abs(Padding) > 1000 ? "padding must be between -1000 and 1000 pixels" : null;
+    }
 }
 
 public sealed record VisualOptions
@@ -63,6 +115,16 @@ public enum VisualStatus
 /// <param name="Regions">Bounding boxes of the changed areas, in pixels of the current frame.</param>
 public sealed record VisualComparison(VisualStatus Status, double Score, int ChangedPixels, IReadOnlyList<Box> Regions)
 {
+    /// <summary>
+    /// The masks applied to this step and where they hid pixels; empty when none applied.
+    /// </summary>
+    public IReadOnlyList<MaskedArea> Masked { get; init; } = [];
+
+    /// <summary>
+    /// Element masks whose element was missing from a frame (or not recorded with it).
+    /// </summary>
+    public IReadOnlyList<string> MaskWarnings { get; init; } = [];
+
     [JsonIgnore]
     internal bool[]? ChangedMap { get; init; }
 
@@ -76,7 +138,19 @@ public sealed record VisualComparison(VisualStatus Status, double Score, int Cha
 /// <param name="Diff">Diff picture (baseline left, the current frame with the changes marked right), relative to the
 /// run folder; set for changed steps.</param>
 /// <param name="Note">What was found, in words.</param>
-public sealed record VisualStep(string StepId, VisualStatus Status, double Score, int ChangedPixels, IReadOnlyList<Box> Regions, string? Before, string? After, string? Diff, string Note);
+public sealed record VisualStep(string StepId, VisualStatus Status, double Score, int ChangedPixels, IReadOnlyList<Box> Regions, string? Before, string? After, string? Diff, string Note)
+{
+    /// <summary>
+    /// The masks applied to this step: where each hid pixels in the baseline frame and in this run's frame. Null when
+    /// none applied.
+    /// </summary>
+    public IReadOnlyList<MaskedArea>? Masked { get; init; }
+
+    /// <summary>
+    /// Element masks whose element was not found in a frame (or whose bounds a frame did not record). Null when none.
+    /// </summary>
+    public IReadOnlyList<string>? Warnings { get; init; }
+}
 
 /// <summary>
 /// Visual drift of a whole run against the baseline, step by step. Saved as <see cref="JsonFile"/> in the run folder.
@@ -89,6 +163,12 @@ public sealed record VisualDriftReport(double Threshold, int Tolerance, IReadOnl
     public VisualStep? this[string stepId] => Steps.FirstOrDefault(f => string.Equals(f.StepId, stepId, StringComparison.Ordinal));
 
     public int Count(VisualStatus status) => Steps.Count(c => c.Status == status);
+
+    /// <summary>
+    /// Every step's mask warnings, each prefixed with its step id.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> MaskWarnings => Steps.SelectMany(s => (s.Warnings ?? []).Select(w => $"{s.StepId}: {w}")).ToList();
 
     public string Summary =>
         $"Looks: {Count(VisualStatus.Unchanged)} unchanged, {Count(VisualStatus.Changed)} changed, {Count(VisualStatus.SizeChanged)} with a new window size" +
@@ -157,7 +237,7 @@ public static class VisualDrift
             return new VisualStep(id, VisualStatus.NoFrame, 0, 0, [], beforePath, afterPath, null, "A frame could not be read: " + ex.Message);
         }
 
-        var comparison = Compare(a, b, options, id);
+        var comparison = Compare(a, b, options, id, before, after);
         string? diff = null;
 
         if (comparison.Status != VisualStatus.Unchanged)
@@ -166,7 +246,11 @@ public static class VisualDrift
             DiffPicture(a, b, comparison).Save(Path.Combine(runFolder, diff));
         }
 
-        return new VisualStep(id, comparison.Status, comparison.Score, comparison.ChangedPixels, comparison.Regions, beforePath, afterPath, diff, Describe(comparison, a, b, options));
+        return new VisualStep(id, comparison.Status, comparison.Score, comparison.ChangedPixels, comparison.Regions, beforePath, afterPath, diff, Describe(comparison, a, b, options))
+        {
+            Masked = comparison.Masked.Count == 0 ? null : comparison.Masked,
+            Warnings = comparison.MaskWarnings.Count == 0 ? null : comparison.MaskWarnings
+        };
     }
 
     internal static string Describe(VisualComparison comparison, Picture before, Picture after, VisualOptions options) => comparison.Status switch
@@ -179,9 +263,11 @@ public static class VisualDrift
     };
 
     /// <summary>
-    /// Compares two frames of the same step. <paramref name="stepId"/> picks the masks that apply.
+    /// Compares two frames of the same step. <paramref name="stepId"/> picks the masks that apply; element masks take
+    /// their element's bounds from what was recorded with each frame (<paramref name="beforeFrame"/>,
+    /// <paramref name="afterFrame"/>).
     /// </summary>
-    public static VisualComparison Compare(Picture before, Picture after, VisualOptions? options = null, string stepId = "")
+    public static VisualComparison Compare(Picture before, Picture after, VisualOptions? options = null, string stepId = "", StepFrame? beforeFrame = null, StepFrame? afterFrame = null)
     {
         options ??= new VisualOptions();
 
@@ -190,7 +276,21 @@ public static class VisualDrift
 
         var width = after.Width;
         var height = after.Height;
-        var masked = MaskMap(width, height, options.Masks.Where(w => w.AppliesTo(stepId)));
+        var areas = new List<MaskedArea>();
+        var warnings = new List<string>();
+        var boxes = new List<Box>();
+
+        foreach (var mask in options.Masks.Where(w => w.AppliesTo(stepId)))
+        {
+            var (area, hidden, warning) = ElementMasks.Resolve(mask, beforeFrame, afterFrame, width, height);
+            areas.Add(area);
+            boxes.AddRange(hidden);
+
+            if (warning != null)
+                warnings.Add(warning);
+        }
+
+        var masked = MaskMap(width, height, boxes);
         var changed = new bool[width * height];
         var count = 0;
 
@@ -219,11 +319,13 @@ public static class VisualDrift
         return new VisualComparison(status, Math.Round(score, 1), count, status == VisualStatus.Changed ? regions : [])
         {
             ChangedMap = changed,
-            MaskMap = masked
+            MaskMap = masked,
+            Masked = areas,
+            MaskWarnings = warnings
         };
     }
 
-    private static bool[] MaskMap(int width, int height, IEnumerable<VisualMask> masks)
+    private static bool[] MaskMap(int width, int height, IEnumerable<Box> masks)
     {
         var map = new bool[width * height];
 
@@ -406,7 +508,8 @@ public static class VisualDrift
 
     /// <summary>
     /// The baseline frame on the left, the current frame on the right: faded, changed pixels in magenta, changed regions
-    /// framed in red, masked parts tinted blue. Frames of different sizes are put side by side as they are.
+    /// framed in red, masked parts hatched in blue on both sides. Frames of different sizes are put side by side as they
+    /// are.
     /// </summary>
     public static Picture DiffPicture(Picture before, Picture after, VisualComparison comparison)
     {
@@ -417,6 +520,17 @@ public static class VisualDrift
 
         for (var y = 0; y < before.Height; y++)
             Array.Copy(before.Pixels, y * before.Width * 4, picture.Pixels, (y * width) * 4, before.Width * 4);
+
+        //Masks only exist for frames of one size, so the map fits the baseline frame too.
+        if (comparison.MaskMap is { } mask && mask.Length == before.Width * before.Height)
+        {
+            for (var y = 0; y < before.Height; y++)
+            for (var x = 0; x < before.Width; x++)
+            {
+                if (mask[y * before.Width + x])
+                    Hatch(picture, x, y, x, y, before[x, y]);
+            }
+        }
 
         var offset = before.Width + gap;
 
@@ -429,7 +543,7 @@ public static class VisualDrift
             if (comparison.ChangedMap?[i] == true)
                 picture.Set(offset + x, y, 255, 0, 255);
             else if (comparison.MaskMap?[i] == true)
-                picture.Set(offset + x, y, (byte)(r / 3 + 20), (byte)(g / 3 + 60), (byte)(b / 3 + 150));
+                Hatch(picture, offset + x, y, x, y, (r, g, b));
             else
                 picture.Set(offset + x, y, Fade(r), Fade(g), Fade(b));
         }
@@ -441,6 +555,17 @@ public static class VisualDrift
         }
 
         return picture;
+    }
+
+    /// <summary>
+    /// A masked pixel: tinted blue, with diagonal stripes every 8 pixels (counted in frame pixels, so both sides match).
+    /// </summary>
+    private static void Hatch(Picture picture, int px, int py, int x, int y, (byte R, byte G, byte B) color)
+    {
+        if ((x + y) % 8 < 2)
+            picture.Set(px, py, 40, 90, 200);
+        else
+            picture.Set(px, py, (byte)(color.R / 3 + 20), (byte)(color.G / 3 + 60), (byte)(color.B / 3 + 150));
     }
 
     /// <summary>

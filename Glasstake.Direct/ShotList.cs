@@ -37,6 +37,13 @@ public sealed record ShotList
     public WindowSize? Window { get; init; }
 
     /// <summary>
+    /// Parts of the window visual drift ignores (dates in a file list, a clock): pixel boxes or elements by locator
+    /// (<see cref="Visual.VisualMask.Element"/>). Element masks are located in every step frame a run saves, so the
+    /// baseline records where they were. A registry's masks for the video are added to these. Optional.
+    /// </summary>
+    public IReadOnlyList<Visual.VisualMask>? Masks { get; init; }
+
+    /// <summary>
     /// The folder the list was loaded from (not saved): setup commands run there.
     /// </summary>
     [JsonIgnore]
@@ -95,6 +102,18 @@ public sealed record ShotList
 
         if (SecretRules.Problem(this) is { } secrets)
             throw new InvalidDataException(secrets);
+
+        for (var m = 0; m < (Masks?.Count ?? 0); m++)
+        {
+            if (Masks![m] is not { } mask)
+                throw new InvalidDataException($"masks[{m}] must be an object.");
+
+            if (mask.Problem() is { } problem)
+                throw new InvalidDataException($"masks[{m}]: {problem}.");
+
+            if (mask.Step != null && !Steps.Any(a => string.Equals(a.Id, mask.Step, StringComparison.Ordinal)))
+                throw new InvalidDataException($"masks[{m}]: there is no step '{mask.Step}'.");
+        }
 
         if (Window is { } window && (window.Width is <= 0 or > WindowSize.Max || window.Height is <= 0 or > WindowSize.Max || window.Dpi is < 48 or > 960))
             throw new InvalidDataException($"window must have a width and height between 1 and {WindowSize.Max} px and a dpi between 48 and 960.");
