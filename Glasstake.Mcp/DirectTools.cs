@@ -37,6 +37,7 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
         [Description("Show only this many levels below each window.")] int? depth = null,
         [Description("Answer as JSON (all fields, full ancestor paths) instead of text.")] bool json = false,
         [Description("At most this many element lines (text only).")] int maxLines = 300,
+        [Description("Also suggest element masks for visual drift: shown values that look like they change between runs or machines (clocks, dates, numbers with units like KB/s, MIPS or %, CPU and Windows build lines), each as a shot list \"masks\" entry {\"element\":{…},\"padding\":0,\"name\":…}. Labels and version strings are left out. Show them to the user to confirm before adding any (with the \"step\" that shows the element) via save_shot_list or check_drift.")] bool masks = false,
         CancellationToken cancellationToken = default)
     {
         string? attach = processId?.ToString(CultureInfo.InvariantCulture) ?? (string.IsNullOrWhiteSpace(windowTitle) ? null : windowTitle);
@@ -51,7 +52,7 @@ public sealed class DirectTools(ILogger<DirectTools> logger)
 
         try
         {
-            report = await AppInspector.RunAsync(new InspectRequest(path, arguments, attach, click, depth), keepOpen: true, cancellationToken);
+            report = await AppInspector.RunAsync(new InspectRequest(path, arguments, attach, click, depth, Masks: masks), keepOpen: true, cancellationToken);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or TimeoutException)
         {

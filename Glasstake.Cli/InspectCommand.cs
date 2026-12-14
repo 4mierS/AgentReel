@@ -13,6 +13,7 @@ internal static class InspectCommand
     public const string Usage = """
         glasstake inspect <exe> [--args <arguments>] [options]
         glasstake inspect --attach <process id | process name | window title> [options]
+        glasstake inspect --report <report.json> [--masks] [--json] [--out <file>]
 
         Launches the app (or attaches to a running one), optionally clicks through a path first, and prints every
         element of its windows the way a shot list run sees them: control type, "name", #automationId, .class,
@@ -24,10 +25,17 @@ internal static class InspectCommand
         Options:
           --args <arguments>   The app's command line.
           --attach <what>      Inspect a running app instead of launching one (left open afterwards).
+          --report <file>      Read a report saved with --json (no --depth) instead of inspecting an app, and write it
+                               again with today's locators and notes (and --masks). No app is started.
           --click <path>       Click through this path first, like "View>Word wrap" or "Tools>Options…" (segments are
                                names, menu items first; "#Id" is an automation id). Repeat for more paths.
           --depth <n>          Show only n levels below each window (default: all).
-          --json               Write JSON instead of text (the same fields, plus each element's full path).
+          --masks              Also suggest element masks: shown values that look like they change between runs or
+                               machines (clocks, dates, numbers with units like KB/s, MIPS or %, CPU and Windows build
+                               lines), each as a "masks" entry for the shot list. Labels and version strings are left
+                               out. Nothing is masked by itself: confirm each and add the step that shows it.
+          --json               Write JSON instead of text (the same fields, plus each element's full path; with
+                               --masks also "masks").
           --out <file>         Write the report to a file instead of the console.
           --keep-open          Leave a launched app running.
 
@@ -42,16 +50,23 @@ internal static class InspectCommand
             return args.Length == 0 ? Program.Error : Program.Ok;
         }
 
-        var (request, json, output, keepOpen) = Parse(args);
+        var (request, json, output, keepOpen, saved) = Parse(args);
         InspectReport report;
 
         try
         {
-            report = await AppInspector.RunAsync(request, keepOpen);
+            report = saved != null
+                ? Inspector.Rebuild(InspectFormat.FromJson(File.ReadAllText(saved)), request.Masks)
+                : await AppInspector.RunAsync(request, keepOpen);
         }
         catch (TimeoutException ex)
         {
             Console.Error.WriteLine("glasstake inspect: " + ex.Message);
+            return Program.Error;
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            Console.Error.WriteLine($"glasstake inspect: {saved} is not an inspect report: {ex.Message}");
             return Program.Error;
         }
 
@@ -60,7 +75,8 @@ internal static class InspectCommand
         if (output != null)
         {
             File.WriteAllText(output, text);
-            Console.WriteLine($"Wrote {report.Elements.Count} elements of process {report.ProcessId} to {output}.");
+            Console.WriteLine($"Wrote {report.Elements.Count} elements of process {report.ProcessId} to {output}." +
+                              (report.Masks == null ? "" : $" {report.Masks.Count} suggested masks."));
         }
         else
         {
@@ -70,12 +86,12 @@ internal static class InspectCommand
         return Program.Ok;
     }
 
-    internal static (InspectRequest Request, bool Json, string? Output, bool KeepOpen) Parse(string[] args)
+    internal static (InspectRequest Request, bool Json, string? Output, bool KeepOpen, string? Report) Parse(string[] args)
     {
-        string? app = null, arguments = null, attach = null, output = null;
+        string? app = null, arguments = null, attach = null, output = null, report = null;
         int? depth = null;
         var clicks = new List<string>();
-        bool json = false, keepOpen = false;
+        bool json = false, keepOpen = false, masks = false;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -85,9 +101,11 @@ internal static class InspectCommand
             {
                 case "--args": arguments = Value(); break;
                 case "--attach": attach = Value(); break;
+                case "--report": report = Path.GetFullPath(Value()); break;
                 case "--click": clicks.Add(Value()); break;
                 case "--json": json = true; break;
                 case "--keep-open": keepOpen = true; break;
+                case "--masks": masks = true; break;
                 case "--out": output = Path.GetFullPath(Value()); break;
                 case "--depth":
                     var text = Value();
@@ -105,8 +123,16 @@ internal static class InspectCommand
             }
         }
 
+        if (report != null)
+        {
+            if (app != null || attach != null || arguments != null || clicks.Count > 0 || depth != null || keepOpen)
+                throw new ArgumentException("--report reads a saved report: it takes only --masks, --json and --out.");
+
+            return (new InspectRequest(Masks: masks), json, output, false, report);
+        }
+
         if ((app == null) == (attach == null))
-            throw new ArgumentException("Give either the app to launch (glasstake inspect <exe>) or --attach <process>.");
+            throw new ArgumentException("Give either the app to launch (glasstake inspect <exe>), --attach <process> or --report <report.json>.");
 
         if (attach != null && arguments != null)
             throw new ArgumentException("--args belongs to a launched app, not to --attach.");
@@ -114,6 +140,6 @@ internal static class InspectCommand
         foreach (var click in clicks)
             Inspector.ParsePath(click);
 
-        return (new InspectRequest(app, arguments, attach, clicks, depth), json, output, keepOpen);
+        return (new InspectRequest(app, arguments, attach, clicks, depth, Masks: masks), json, output, keepOpen, null);
     }
 }

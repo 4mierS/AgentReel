@@ -48,7 +48,8 @@ public sealed class StdioInspectTests
             {
                 ["processId"] = sample.Id,
                 ["depth"] = 0,
-                ["json"] = true
+                ["json"] = true,
+                ["masks"] = true
             }));
 
             using var report = JsonDocument.Parse(json);
@@ -56,6 +57,9 @@ public sealed class StdioInspectTests
             Assert.Equal(0, report.RootElement.GetProperty("depth").GetInt32());
             Assert.All(report.RootElement.GetProperty("elements").EnumerateArray(), e => Assert.Equal(0, e.GetProperty("depth").GetInt32()));
             Assert.Contains(report.RootElement.GetProperty("windows").EnumerateArray(), w => w.GetString() == "Export");
+            //I3/P16: masks were asked for, so the list is there (the sample shows no clocks or readings: it may be empty).
+            Assert.Equal(JsonValueKind.Array, report.RootElement.GetProperty("masks").ValueKind);
+            Assert.All(report.RootElement.GetProperty("masks").EnumerateArray(), m => Assert.True(m.GetProperty("mask").TryGetProperty("element", out _)));
 
             client.AssertOnlyJsonRpcOnStdout();
         }

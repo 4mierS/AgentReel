@@ -12,7 +12,8 @@ namespace Glasstake.Direct.Inspect;
 /// <param name="Clicks">Click paths played in order before the walk, each like "View>Word wrap" (segments are element
 /// names; "#Id" names an automation id).</param>
 /// <param name="Depth">Levels below each window to show; null shows all.</param>
-public sealed record InspectRequest(string? App = null, string? Arguments = null, string? Attach = null, IReadOnlyList<string>? Clicks = null, int? Depth = null, int TimeoutMs = 20_000);
+/// <param name="Masks">Also suggest element masks for changing-looking values (<see cref="InspectReport.Masks"/>).</param>
+public sealed record InspectRequest(string? App = null, string? Arguments = null, string? Attach = null, IReadOnlyList<string>? Clicks = null, int? Depth = null, int TimeoutMs = 20_000, bool Masks = false);
 
 /// <summary>
 /// Launches or attaches to an app, plays a click path and walks its UI Automation tree through <see cref="Uia"/>,
@@ -179,7 +180,7 @@ public sealed class AppInspector : IDisposable
     /// <summary>
     /// Walks the app's windows now, as a shot list run would, and builds the report.
     /// </summary>
-    public InspectReport Inspect(IReadOnlyList<string>? clicked = null, int? depth = null)
+    public InspectReport Inspect(IReadOnlyList<string>? clicked = null, int? depth = null, bool masks = false)
     {
         var elements = Uia.Elements();
 
@@ -187,7 +188,7 @@ public sealed class AppInspector : IDisposable
             throw new InvalidOperationException($"Process {ProcessId} has no windows with UI Automation elements.");
 
         var inspected = elements.Select(s => new InspectedElement(s.Info, State(s.Element, true), State(s.Element, false))).ToList();
-        return Inspector.Build(ProcessId, ProcessName(), inspected, clicked, depth);
+        return Inspector.Build(ProcessId, ProcessName(), inspected, clicked, depth, masks);
     }
 
     /// <summary>
@@ -205,7 +206,7 @@ public sealed class AppInspector : IDisposable
             foreach (var path in request.Clicks ?? [])
                 clicked.AddRange(await inspector.ClickPathAsync(path, token));
 
-            return inspector.Inspect(clicked, request.Depth);
+            return inspector.Inspect(clicked, request.Depth, request.Masks);
         }
         finally
         {
