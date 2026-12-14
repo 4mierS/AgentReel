@@ -29,6 +29,13 @@ public static class InspectFormat
     public static string ToJson(InspectReport report) => JsonSerializer.Serialize(report, ReportJson);
 
     /// <summary>
+    /// A report written by <see cref="ToJson"/>.
+    /// </summary>
+    public static InspectReport FromJson(string json) =>
+        JsonSerializer.Deserialize<InspectReport>(json, new JsonSerializerOptions(ReportJson) { PropertyNameCaseInsensitive = true })
+        ?? throw new JsonException("The inspect report is empty.");
+
+    /// <summary>
     /// The report as text. <paramref name="maxLines"/> cuts it (the MCP answer stays small); null writes all.
     /// </summary>
     public static string ToText(InspectReport report, int? maxLines = null)
@@ -92,7 +99,43 @@ public static class InspectFormat
             lines++;
         }
 
+        if (report.Masks != null)
+            AppendMasks(text, report.Masks);
+
         return text.ToString();
+    }
+
+    /// <summary>
+    /// A mask entry as written in a shot list's or registry's "masks" (no step: the author adds it).
+    /// </summary>
+    public static string MaskText(SuggestedMask mask) => JsonSerializer.Serialize(mask, LocatorJson);
+
+    private static void AppendMasks(StringBuilder text, IReadOnlyList<MaskSuggestion> masks)
+    {
+        text.AppendLine();
+
+        if (masks.Count == 0)
+        {
+            text.AppendLine("Suggested element masks: none (no shown value looks like a clock, date, measurement or machine line).");
+            return;
+        }
+
+        text.Append(CultureInfo.InvariantCulture, $"Suggested element masks ({masks.Count}): values that look like they change between runs or machines. ");
+        text.AppendLine("Confirm each, then add it to the shot list's \"masks\" with the \"step\" that shows it.");
+
+        foreach (var mask in masks)
+        {
+            text.Append("  ").Append(mask.ControlType).Append($" \"{OneLine(mask.Value)}\"");
+
+            if (mask.AutomationId != null)
+                text.Append($" #{mask.AutomationId}");
+
+            if (mask.Window.Length > 0)
+                text.Append($" in \"{mask.Window}\"");
+
+            text.Append($": {mask.Kind}, {mask.Reason}");
+            text.Append("  → ").AppendLine(MaskText(mask.Mask));
+        }
     }
 
     /// <summary>

@@ -56,14 +56,75 @@ public class InspectTests
     [Fact]
     public void Positional_menu_ids_are_not_suggested()
     {
-        //Dogfood F8/P5: Win32 menu items get ids from the proxy that may be positions.
-        var item = Element("Item 3", "Word wrap", "MenuItem");
-        var report = Report(Element(null, "View", "MenuItem"), item);
+        //Dogfood F8/P5: Win32 menu bar items and items that open a submenu get "Item " + their position.
+        string[] bar = ["MenuBar#:Application"];
+        var file = Element("Item 1", "File", "MenuItem", path: bar);
+        var view = Element("Item 2", "View", "MenuItem", path: bar, x: 60);
+        var tools = Element("Item 3", "Tools", "MenuItem", path: bar, x: 110);
+        var report = Report(file, view, tools);
 
-        Assert.Equal(new Locator(Name: "Word wrap", ControlType: "MenuItem"), report.Elements[1].Locator);
-        Assert.Contains(report.Elements[1].Notes, n => n.Contains("position"));
+        Assert.All(report.Elements, e => Assert.Null(e.Locator.AutomationId));
+        Assert.Equal(new Locator(Name: "Tools", ControlType: "MenuItem"), report.Elements[2].Locator);
+        Assert.Contains(report.Elements[2].Notes, n => n.Contains("position"));
+        Assert.True(Inspector.IsPositionalId(tools, [file, view, tools]));
+
         Assert.False(Inspector.IsPositionalId("100", "Edit"));
-        Assert.True(Inspector.IsPositionalId("40012", "MenuItem"));
+        Assert.True(Inspector.IsPositionalId("Item 44022", "MenuItem"));
+        Assert.True(Inspector.IsPositionalId("Separator 2", "MenuItem"));
+        Assert.True(Inspector.IsPositionalId("3", "ListItem"));
+        //Not the proxy's shape: a WPF/WinForms menu item's own id.
+        Assert.False(Inspector.IsPositionalId("40012", "MenuItem"));
+        Assert.False(Inspector.IsPositionalId("ExportItem", "MenuItem"));
+    }
+
+    [Fact]
+    public void Win32_command_ids_are_suggested_where_they_cannot_be_positions()
+    {
+        //Dogfood F24/P12: Notepad++'s View > Word wrap is "Item 44022", the app's command id, stable across releases.
+        string[] menu = ["Menu#:View"];
+        var entries = new List<ElementInfo>
+        {
+            Element("Item 1", "Toggle Full Screen Mode", "MenuItem", path: menu),
+            Element("Item 2", "Zoom", "MenuItem", path: menu),
+            Element("Separator 3", null, "Separator", path: menu),
+            Element("Item 44022", "Word wrap", "MenuItem", path: menu),
+            Element("Item 44025", "Show Symbol", "MenuItem", path: menu)
+        };
+        var report = Report([.. entries]);
+        var wrap = report.Elements[3];
+
+        Assert.Equal(new Locator("Item 44022", ControlType: "MenuItem"), wrap.Locator);
+        Assert.True(wrap.Finds);
+        Assert.DoesNotContain(wrap.Notes, n => n.Contains("position"));
+        Assert.False(Inspector.IsPositionalId(entries[3], entries));
+
+        //"Zoom" opens a submenu: "Item 2" is its position (2 of 5 entries), so the name is suggested.
+        Assert.Equal(new Locator(Name: "Zoom", ControlType: "MenuItem"), report.Elements[1].Locator);
+        Assert.True(Inspector.IsPositionalId(entries[1], entries));
+    }
+
+    [Fact]
+    public void A_small_command_id_counts_as_a_position_and_other_menus_do_not_count()
+    {
+        //U1's sample: Tools > Recent > first.txt is "Item 301"; a command id as small as a position stays positional.
+        string[] recent = ["MenuBar#:Application", "MenuItem#Item 1:Tools", "MenuItem#Item 1:Recent"];
+        string[] tools = ["MenuBar#:Application", "MenuItem#Item 1:Tools"];
+        var first = Element("Item 301", "first.txt", "MenuItem", path: recent);
+        var small = Element("Item 2", "second.txt", "MenuItem", path: recent);
+        List<ElementInfo> all =
+        [
+            Element("Item 1", "Recent", "MenuItem", path: tools),
+            Element("Item 2", "Options…", "MenuItem", path: tools),
+            Element("Item 3", "Benchmark", "MenuItem", path: tools),
+            first,
+            small
+        ];
+
+        Assert.False(Inspector.IsPositionalId(first, all));
+        Assert.True(Inspector.IsPositionalId(small, all));
+        //Same id in a menu of another window: only the element's own menu (window and path) is counted.
+        var dialog = Element("Item 4", "Other", "MenuItem", window: "Export", path: tools);
+        Assert.False(Inspector.IsPositionalId(dialog, [.. all, dialog]));
     }
 
     [Fact]
@@ -236,7 +297,17 @@ public class InspectTests
     [Fact]
     public void Cli_options_are_parsed_and_bad_ones_refused()
     {
-        var (request, json, output, keepOpen) = InspectCommand.Parse(["App.exe", "--args", "--v2", "--click", "File>Export…", "--click", "#Ok", "--depth", "3", "--json", "--keep-open"]);
+        var (request, json, output, keepOpen, saved) = InspectCommand.Parse(["App.exe", "--args", "--v2", "--click", "File>Export…", "--click", "#Ok", "--depth", "3", "--json", "--keep-open"]);
+        Assert.False(request.Masks);
+        Assert.True(InspectCommand.Parse(["App.exe", "--masks", "--json"]).Request.Masks);
+        Assert.Null(saved);
+
+        var fromReport = InspectCommand.Parse(["--report", "old.json", "--masks", "--json", "--out", "new.json"]);
+        Assert.Equal(Path.GetFullPath("old.json"), fromReport.Report);
+        Assert.True(fromReport.Request.Masks);
+        Assert.True(fromReport.Json);
+        Assert.Throws<ArgumentException>(() => InspectCommand.Parse(["--report", "old.json", "--click", "View"]));
+        Assert.Throws<ArgumentException>(() => InspectCommand.Parse(["App.exe", "--report", "old.json"]));
 
         Assert.Equal(("App.exe", "--v2", (string?)null, 3), (request.App, request.Arguments, request.Attach, request.Depth));
         Assert.Equal(new[] { "File>Export…", "#Ok" }, request.Clicks!);
