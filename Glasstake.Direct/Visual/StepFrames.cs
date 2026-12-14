@@ -19,12 +19,44 @@ public sealed record StepFrame(string StepId, string File, int Width, int Height
     /// null when no element mask applied. Older steps.json files have none.
     /// </summary>
     public IReadOnlyList<MaskElement>? Elements { get; init; }
+
+    /// <summary>
+    /// The text caret in frame pixels when the frame was taken (the app's Win32 caret, blinking or not); null when the
+    /// window had none or the frame predates it. Visual drift masks it (<see cref="TextCaret"/>).
+    /// </summary>
+    public Box? Caret { get; init; }
+
+    /// <summary>
+    /// The focused text element (Edit or Document) in frame pixels when the frame was taken; null when the focus was
+    /// elsewhere. Visual drift treats a thin vertical line changed inside it as the blinking caret.
+    /// </summary>
+    public Box? TextFocus { get; init; }
+}
+
+/// <summary>
+/// What a step frame records besides its pixels: the bounds of the element masks, the caret and the focused text
+/// element. A list of the mask bounds, so the player's frame hook passes it on as it is.
+/// </summary>
+internal sealed class FrameRecord(IReadOnlyList<MaskElement> elements, Box? caret, Box? textFocus) : IReadOnlyList<MaskElement>
+{
+    public Box? Caret { get; } = caret;
+
+    public Box? TextFocus { get; } = textFocus;
+
+    public MaskElement this[int index] => elements[index];
+
+    public int Count => elements.Count;
+
+    public IEnumerator<MaskElement> GetEnumerator() => elements.GetEnumerator();
+
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
 /// <summary>
 /// Per-step frames of a played or filmed run, in the shared format: <c>&lt;folder&gt;/steps/&lt;step-id&gt;.png</c> plus
 /// <c>&lt;folder&gt;/steps/steps.json</c> (<c>[{ "stepId", "file", "width", "height", "timeMs", "elements"? }]</c>;
-/// <c>elements</c> lists the bounds of element masks as <c>{ "mask", "bounds"?, "note"? }</c>). A baseline keeps
+/// <c>elements</c> lists the bounds of element masks as <c>{ "mask", "bounds"?, "note"? }</c>; <c>caret</c> and
+/// <c>textFocus</c> are boxes, see <see cref="StepFrame.Caret"/>). A baseline keeps
 /// them in <c>baseline/steps/</c>, a drift check in its run folder's <c>steps/</c>; <see cref="VisualDrift"/> compares two
 /// such sets step by step.
 /// </summary>
@@ -96,14 +128,20 @@ public sealed class StepFrames
     /// <summary>
     /// Saves a step's frame as <c>&lt;step-id&gt;.png</c> and updates steps.json (a step played twice keeps the last).
     /// </summary>
-    /// <param name="elements">The bounds of the step's element masks in this frame, if any applied.</param>
+    /// <param name="elements">The bounds of the step's element masks in this frame, if any applied; a
+    /// <see cref="FrameRecord"/> also carries the caret and the focused text element.</param>
     public StepFrame Add(string stepId, Picture frame, long timeMs, IReadOnlyList<MaskElement>? elements = null)
     {
         var name = FileNameOf(stepId);
         frame.Save(Path.Combine(Folder, name));
 
         _frames.RemoveAll(r => string.Equals(r.StepId, stepId, StringComparison.Ordinal));
-        var entry = new StepFrame(stepId, name, frame.Width, frame.Height, timeMs) { Elements = elements is { Count: > 0 } ? elements : null };
+        var entry = new StepFrame(stepId, name, frame.Width, frame.Height, timeMs) 
+        {
+            Elements = elements is { Count: > 0 } ? elements.ToList() : null,
+            Caret = (elements as FrameRecord)?.Caret,
+            TextFocus = (elements as FrameRecord)?.TextFocus
+        };
         _frames.Add(entry);
         SaveIndex();
         return entry;
