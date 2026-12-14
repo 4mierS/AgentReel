@@ -1,39 +1,46 @@
 name: Dogfood
 
-# D2: Glasstake on real third-party Windows software, not only on our own sample app. For each app, the old release is
-# "the published build" and the new release is "the next build":
+# D2/D3: Glasstake on real third-party Windows software, not only on our own sample apps. For each app, the old release
+# is "the published build" and the new release is "the next build":
 #
-#   1. install old   download the pinned release (SHA-256 checked), unpack it into one app folder
-#   2. dump          print the UI Automation tree after a few clicks (what the locators see; for docs/dogfood.md)
-#   3. baseline      every shot list on the old release, film it and write its guide (the published docs)
-#   4. check old     glasstake check against the same release: every video should stay unchanged (false positives)
-#   5. install new   replace the app folder with the new release (an update in place, same path)
-#   6. check new     glasstake check --reshoot against the new release: changed videos are re-shot, guides rewritten
+#   1. limited?      check whether Glasstake (and the app it starts) can run without administrator rights here (F9)
+#   2. install old   download the pinned release (SHA-256 checked), unpack it into one app folder
+#   3. inspect       `glasstake inspect` after a few clicks: the UI Automation tree as the matcher sees it, with the
+#                    suggested locators (text in the log, JSON in the artifact)
+#   4. baseline      every shot list on the old release, film it and write its guide (the published docs)
+#   5. check old     glasstake check against the same release: every video should stay unchanged (false positives)
+#   6. install new   replace the app folder with the new release (an update in place, same path)
+#   7. check new     glasstake check --reshoot against the new release: changed videos are re-shot, guides rewritten
 #
 # The job does not fail on Glasstake's findings (exit codes 1/2 are logged and summarized; docs/dogfood.md is the
 # report). It fails only when the setup breaks (download, checksum, unpack, build).
 #
 # Only the apps' official release binaries are used, downloaded here and never committed. Their source is never read.
-#   Notepad++ (GPL-3.0)   https://github.com/notepad-plus-plus/notepad-plus-plus/releases   portable zip, settings in the app folder
-#   7-Zip (LGPL-2.1+)     https://github.com/ip7z/7zip/releases                             installer unpacked with the runner's 7-Zip, settings in HKCU
+#   Notepad++ (GPL-3.0)    https://github.com/notepad-plus-plus/notepad-plus-plus/releases   portable zip, settings in the app folder
+#   7-Zip (LGPL-2.1+)      https://github.com/ip7z/7zip/releases                             installer unpacked with the runner's 7-Zip, settings in HKCU
+#   KeePassXC (GPL-2/3)    https://github.com/keepassxreboot/keepassxc/releases              portable zip (Qt 5), settings in the app folder
+#
+# KeePassXC opens a throwaway database that the shot lists' setup makes; its password is a random value made per job
+# (KPXC_PASSWORD, masked in the log). No real secret is used or stored.
 
 on:
-  # A workflow that is not on the default branch cannot be dispatched. Until this file is on main, the pull request
-  # that changes it (or the dogfood shot lists) runs it once.
-  pull_request:
-    paths: [".github/workflows/dogfood.yml", "samples/dogfood/**"]
   workflow_dispatch:
     inputs:
       apps:
-        description: "Apps to run (comma separated: notepadpp, 7zip)"
+        description: "Apps to run (comma separated: notepadpp, 7zip, keepassxc)"
         required: false
-        default: "notepadpp,7zip"
+        default: "notepadpp,7zip,keepassxc"
+      limited:
+        description: "Run Glasstake and the apps without administrator rights when the runner allows it (F9)"
+        type: boolean
+        required: false
+        default: true
 
 jobs:
   dogfood:
     name: dogfood ${{ matrix.app }}
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -48,7 +55,8 @@ jobs:
             newUrl: https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.7.9/npp.8.7.9.portable.x64.zip
             newSha: c0543076abcad4b3119154cc3ee2ca88e63fc1381ee07e1e29d7321df2b7513d
             lists: "word-wrap,find,dark-mode"
-            dumps: "View|Word wrap;Search|Find...;Settings|Preferences..."
+            # Click paths for `glasstake inspect` (";" between dumps; "-" = no clicks).
+            inspect: "-;View;Search>Find...;Settings>Preferences..."
           - app: 7zip
             exe: 7zFM.exe
             kind: 7z
@@ -59,9 +67,25 @@ jobs:
             newUrl: https://github.com/ip7z/7zip/releases/download/25.01/7z2501-x64.exe
             newSha: 78afa2a1c773caf3cf7edf62f857d2a8a5da55fb0fff5da416074c0d28b2b55f
             lists: "create-folder,options,benchmark"
-            dumps: "File|Create Folder;Tools|Options...;Tools|Benchmark"
+            inspect: "-;File;File>Create Folder;Tools>Options..."
+            # A dialog in a helper process: clicked open, then inspected by attaching to the helper (7zG.exe).
+            helper: "7zG"
+            helperClick: "Tools>Benchmark"
+          - app: keepassxc
+            exe: KeePassXC.exe
+            kind: zip
+            old: "2.7.9"
+            oldUrl: https://github.com/keepassxreboot/keepassxc/releases/download/2.7.9/KeePassXC-2.7.9-Win64.zip
+            oldSha: febce8934a02f2b0eb13f2a3eb586321f374a87c5e7c85d5a06729a868799781
+            new: "2.7.10"
+            newUrl: https://github.com/keepassxreboot/keepassxc/releases/download/2.7.10/KeePassXC-2.7.10-Win64.zip
+            newSha: 1769e49bec7a5681e047808876623d525a3741b58959c253e5963476d4cba217
+            lists: "unlock,new-entry,generator"
+            inspect: "-;Entries;Tools;Tools>Password Generator"
+            reset: samples\dogfood\keepassxc\reset.ps1
     env:
       CLI: ${{ github.workspace }}\Glasstake.Cli\bin\Release\net9.0-windows10.0.19041.0\glasstake.exe
+      GT: ${{ github.workspace }}\samples\dogfood\glasstake.ps1
       REGISTRY: ${{ github.workspace }}\samples\dogfood\${{ matrix.app }}
       DOGFOOD_APP_DIR: ${{ github.workspace }}\dogfood\app\${{ matrix.app }}
       DOGFOOD_FILES: ${{ github.workspace }}\dogfood\files
@@ -76,7 +100,7 @@ jobs:
           APPS: ${{ github.event.inputs.apps }}
         run: |
           $wanted = "$env:APPS".Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }
-          if (-not $wanted) { $wanted = @('notepadpp', '7zip') }
+          if (-not $wanted) { $wanted = @('notepadpp', '7zip', 'keepassxc') }
           "run=$([bool]($wanted -contains '${{ matrix.app }}'))".ToLower() >> $env:GITHUB_OUTPUT
 
       - uses: actions/checkout@v4
@@ -100,10 +124,24 @@ jobs:
           New-Item -ItemType Directory -Force $env:DOWNLOADS, $env:OUT, $env:DOGFOOD_FILES | Out-Null
           Copy-Item samples\dogfood\files\* $env:DOGFOOD_FILES -Recurse -Force
           # The app's command line: the shot lists' own arguments name files relative to the app; here they are absolute.
-          if ('${{ matrix.app }}' -eq 'notepadpp') { $arguments = "-nosession -noPlugin `"$env:DOGFOOD_FILES\dogfood.txt`"" }
-          else { $arguments = "`"$env:DOGFOOD_FILES\7zip`"" }
+          switch ('${{ matrix.app }}') {
+            'notepadpp' { $arguments = "-nosession -noPlugin `"$env:DOGFOOD_FILES\dogfood.txt`"" }
+            '7zip' { $arguments = "`"$env:DOGFOOD_FILES\7zip`"" }
+            'keepassxc' { $arguments = "`"$env:DOGFOOD_FILES\keepassxc\dogfood.kdbx`"" }
+          }
           "APP_ARGS=$arguments" >> $env:GITHUB_ENV
           "APP_EXE=$env:DOGFOOD_APP_DIR\${{ matrix.exe }}" >> $env:GITHUB_ENV
+          # A throwaway password for KeePassXC's throwaway database: random per job, masked in the log, never stored.
+          $password = -join ((1..24) | ForEach-Object { [char[]]'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789' | Get-Random })
+          Write-Host "::add-mask::$password"
+          "KPXC_PASSWORD=$password" >> $env:GITHUB_ENV
+
+      - name: Can Glasstake run without administrator rights? (F9)
+        if: steps.pick.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          if ('${{ github.event.inputs.limited }}' -eq 'false') { Write-Host 'Asked to run elevated.'; 'DOGFOOD_LIMITED=false' >> $env:GITHUB_ENV; exit 0 }
+          & $env:GT -Probe
 
       - name: Install the old release (${{ matrix.old }})
         if: steps.pick.outputs.run == 'true'
@@ -112,15 +150,19 @@ jobs:
           & samples\dogfood\install.ps1 -Url '${{ matrix.oldUrl }}' -Sha256 '${{ matrix.oldSha }}' -Kind '${{ matrix.kind }}' -Downloads $env:DOWNLOADS -Destination $env:DOGFOOD_APP_DIR
           Get-Item $env:APP_EXE | Format-List FullName, Length, @{ n = 'Version'; e = { $_.VersionInfo.ProductVersion } } | Out-String | Write-Host
 
-      - name: UI Automation tree of the old release
+      - name: glasstake inspect on the old release
         if: steps.pick.outputs.run == 'true'
         continue-on-error: true
-        shell: powershell
+        shell: pwsh
         run: |
-          foreach ($path in '${{ matrix.dumps }}'.Split(';')) {
-            Write-Host "################ $path"
-            & samples\dogfood\uia-dump.ps1 -Exe $env:APP_EXE -Arguments $env:APP_ARGS -Clicks $path.Split('|')
-          }
+          & samples\dogfood\inspect.ps1 -Release old -Clicks '${{ matrix.inspect }}' -Reset '${{ matrix.reset }}' -Helper '${{ matrix.helper }}' -HelperClick '${{ matrix.helperClick }}'
+
+      - name: Element masks for the benchmark numbers (from inspect)
+        if: steps.pick.outputs.run == 'true' && matrix.app == '7zip'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          & samples\dogfood\masks-from-inspect.ps1 -Inspect "$env:OUT\inspect\old\helper-7zG.json" -ShotList "$env:REGISTRY\benchmark\shotlist.json" -Window Benchmark -Steps benchmark, running
 
       - name: Baseline, film and guide on the old release
         if: steps.pick.outputs.run == 'true'
@@ -131,22 +173,22 @@ jobs:
             $folder = "$env:REGISTRY\$list"
             Write-Host "::group::baseline $list"
             $watch = [Diagnostics.Stopwatch]::StartNew()
-            & $env:CLI baseline $folder --app $env:APP_EXE --args $env:APP_ARGS --out "$env:OUT\baseline\$list"
+            & $env:GT baseline $folder --app $env:APP_EXE --args $env:APP_ARGS --out "$env:OUT\baseline\$list"
             $baseline = $LASTEXITCODE
             Write-Host "baseline exit $baseline after $($watch.Elapsed.TotalSeconds) s"
             Write-Host "::endgroup::"
             Write-Host "::group::film $list"
-            & $env:CLI film $folder --app $env:APP_EXE --args $env:APP_ARGS --export "$env:OUT\old\$list.mp4"
+            & $env:GT film $folder --app $env:APP_EXE --args $env:APP_ARGS --export "$env:OUT\old\$list.mp4"
             $film = $LASTEXITCODE
             Write-Host "::endgroup::"
             Write-Host "::group::guide $list"
-            & $env:CLI guide $folder --out "$env:OUT\old\guide-$list"
+            & $env:GT guide $folder --out "$env:OUT\old\guide-$list"
             $guide = $LASTEXITCODE
             Write-Host "::endgroup::"
             $results += [pscustomobject]@{ list = $list; baseline = $baseline; film = $film; guide = $guide; seconds = [int]$watch.Elapsed.TotalSeconds }
           }
           $results | Format-Table -AutoSize | Out-String | Write-Host
-          "### ${{ matrix.app }} ${{ matrix.old }}: baseline, film, guide (exit codes)`n" >> $env:GITHUB_STEP_SUMMARY
+          "### ${{ matrix.app }} ${{ matrix.old }}: baseline, film, guide (exit codes; limited: $env:DOGFOOD_LIMITED)`n" >> $env:GITHUB_STEP_SUMMARY
           "| list | baseline | film | guide | s |`n|---|---|---|---|---|" >> $env:GITHUB_STEP_SUMMARY
           $results | ForEach-Object { "| $($_.list) | $($_.baseline) | $($_.film) | $($_.guide) | $($_.seconds) |" } >> $env:GITHUB_STEP_SUMMARY
           exit 0
@@ -155,7 +197,7 @@ jobs:
         if: steps.pick.outputs.run == 'true'
         shell: pwsh
         run: |
-          & $env:CLI check $env:REGISTRY --app $env:APP_EXE --args $env:APP_ARGS --out "$env:OUT\check-old"
+          & $env:GT check $env:REGISTRY --app $env:APP_EXE --args $env:APP_ARGS --out "$env:OUT\check-old"
           Write-Host "check exit $LASTEXITCODE"
           & samples\dogfood\report.ps1 -Check "$env:OUT\check-old\check.json"
           exit 0
@@ -167,26 +209,31 @@ jobs:
           & samples\dogfood\install.ps1 -Url '${{ matrix.newUrl }}' -Sha256 '${{ matrix.newSha }}' -Kind '${{ matrix.kind }}' -Downloads $env:DOWNLOADS -Destination $env:DOGFOOD_APP_DIR
           Get-Item $env:APP_EXE | Format-List FullName, Length, @{ n = 'Version'; e = { $_.VersionInfo.ProductVersion } } | Out-String | Write-Host
 
-      - name: UI Automation tree of the new release
+      - name: glasstake inspect on the new release
         if: steps.pick.outputs.run == 'true'
         continue-on-error: true
-        shell: powershell
+        shell: pwsh
         run: |
-          foreach ($path in '${{ matrix.dumps }}'.Split(';')) {
-            Write-Host "################ $path"
-            & samples\dogfood\uia-dump.ps1 -Exe $env:APP_EXE -Arguments $env:APP_ARGS -Clicks $path.Split('|')
-          }
+          & samples\dogfood\inspect.ps1 -Release new -Clicks '${{ matrix.inspect }}' -Reset '${{ matrix.reset }}' -Helper '${{ matrix.helper }}' -HelperClick '${{ matrix.helperClick }}'
 
       - name: Check against the new release and re-shoot
         if: steps.pick.outputs.run == 'true'
         shell: pwsh
         run: |
-          & $env:CLI check $env:REGISTRY --app $env:APP_EXE --args $env:APP_ARGS --out "$env:OUT\check-new" --reshoot --state "$env:OUT\glasstake.state.json"
+          & $env:GT check $env:REGISTRY --app $env:APP_EXE --args $env:APP_ARGS --out "$env:OUT\check-new" --reshoot --state "$env:OUT\glasstake.state.json" --app-version '${{ matrix.new }}'
           Write-Host "check --reshoot exit $LASTEXITCODE"
           & samples\dogfood\report.ps1 -Check "$env:OUT\check-new\check.json"
           exit 0
 
-      - name: Upload reports, baselines, videos and guides
+      - name: Programs left running
+        if: always() && steps.pick.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          $left = Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($env:DOGFOOD_APP_DIR, [StringComparison]::OrdinalIgnoreCase) }
+          if ($left) { $left | Format-Table Id, ProcessName, StartTime, Path -AutoSize | Out-String | Write-Host; Write-Host "::warning::$($left.Count) program(s) from the app folder still running." }
+          else { Write-Host 'None.' }
+
+      - name: Upload reports, inspect dumps, baselines, videos and guides
         if: always() && steps.pick.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:

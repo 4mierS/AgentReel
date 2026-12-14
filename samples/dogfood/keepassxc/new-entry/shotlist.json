@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "kpxc-new-entry",
+  "description": "KeePassXC (Qt): add an entry with the toolbar's New Entry button (the entry editor; Qt's popup menus are not reachable yet, Run 2 F27). The database is unlocked in the setup, not on film. D3 dogfooding.",
+  "app": { "path": "KeePassXC.exe", "arguments": "dogfood.kdbx", "windowTitle": "KeePassXC" },
+  "setup": {
+    "commands": [
+      { "id": "reset", "run": "powershell.exe", "arguments": "-NoProfile -ExecutionPolicy Bypass -File ..\\reset.ps1" }
+    ],
+    "steps": [
+      { "id": "setup-password", "action": "type", "target": { "automationId": "databaseOpenWidget.formContainer.centralStack.mainPage.enterPasswordComponent.editPassword.passwordEdit", "controlType": "Edit" }, "text": "${env:KPXC_PASSWORD}" },
+      { "id": "setup-unlock", "action": "click", "target": { "name": "Unlock", "controlType": "Button" } },
+      { "id": "setup-unlocked", "action": "waitFor", "target": { "name": "Example mail" }, "ms": 10000 }
+    ]
+  },
+  "steps": [
+    { "id": "open", "action": "launch" },
+    { "id": "new", "action": "click", "target": { "name": "New Entry…", "controlType": "Button" }, "caption": "Click New Entry in the toolbar" },
+    { "id": "title", "action": "type", "target": { "name": "Title", "controlType": "Edit" }, "text": "Example bank", "caption": "Give the entry a title" },
+    { "id": "username", "action": "type", "target": { "name": "Username", "controlType": "Edit" }, "text": "demo-user", "caption": "Type the user name" },
+    { "id": "ok", "action": "click", "target": { "name": "OK", "controlType": "Button" }, "caption": "Click OK" },
+    { "id": "saved", "action": "waitFor", "target": { "name": "Example bank" }, "ms": 5000, "caption": "The new entry is in the list" }
+  ]
+}

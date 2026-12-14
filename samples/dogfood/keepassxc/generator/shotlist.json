@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "name": "kpxc-generator",
+  "description": "KeePassXC (Qt): make a strong password with the toolbar's Password Generator (the random value and its entropy are element masks). Qt's popup menus are not reachable yet (Run 2 F27). D3 dogfooding.",
+  "app": { "path": "KeePassXC.exe", "arguments": "dogfood.kdbx", "windowTitle": "KeePassXC" },
+  "setup": {
+    "commands": [
+      { "id": "reset", "run": "powershell.exe", "arguments": "-NoProfile -ExecutionPolicy Bypass -File ..\\reset.ps1" }
+    ]
+  },
+  "steps": [
+    { "id": "open", "action": "launch" },
+    { "id": "generator", "action": "click", "target": { "name": "Password Generator", "controlType": "CheckBox" }, "caption": "Click Password Generator in the toolbar" },
+    { "id": "generated", "action": "pause", "ms": 1500, "caption": "KeePassXC shows a new random password" },
+    { "id": "close", "action": "click", "target": { "name": "Password Generator", "controlType": "CheckBox" }, "caption": "Click it again to close the generator" }
+  ],
+  "masks": [
+    { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.editNewPassword", "controlType": "Group" }, "step": "generator", "name": "generated password" },
+    { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.entropyLabel", "controlType": "Text" }, "step": "generator", "name": "entropy of the generated password" },
+    { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.editNewPassword", "controlType": "Group" }, "step": "generated", "name": "generated password" },
+    { "element": { "automationId": "MainWindow.centralwidget.stackedWidget.pagePasswordGenerator.passwordGeneratorWidget.entropyLabel", "controlType": "Text" }, "step": "generated", "name": "entropy of the generated password" }
+  ]
+}

@@ -1,13 +1,12 @@
 {
   "version": 1,
   "name": "7zip-create-folder",
-  "description": "7-Zip File Manager: create a folder with File > Create Folder (Win32 menu, a small dialog, a list view). D2 dogfooding; the workflow passes the app and the folder with --app/--args.",
+  "description": "7-Zip File Manager: create a folder with File > Create Folder (Win32 menu, its popup, a small dialog, the file list). D2/D3 dogfooding; the workflow passes the app and the folder with --app/--args.",
   "app": { "path": "7zFM.exe", "arguments": "files", "windowTitle": "files" },
   "setup": {
     "commands": [
       { "id": "clean-settings", "run": "reg.exe", "arguments": "delete HKCU\\Software\\7-Zip /f", "ignoreExitCode": true },
-      { "id": "remove-folder", "delete": "%DOGFOOD_FILES%\\7zip\\Invoices 2026" },
-      { "id": "remove-default-folder", "delete": "%DOGFOOD_FILES%\\7zip\\New Folder" }
+      { "id": "reset-files", "run": "powershell.exe", "arguments": "-NoProfile -ExecutionPolicy Bypass -File ..\\reset-files.ps1" }
     ]
   },
   "steps": [
@@ -16,6 +15,12 @@
     { "id": "create", "action": "click", "target": { "name": "Create Folder", "controlType": "MenuItem" }, "caption": "Click Create Folder", "expect": { "windowTitle": "Create Folder" } },
     { "id": "name", "action": "type", "target": { "controlType": "Edit", "window": "Create Folder" }, "text": "Invoices 2026", "caption": "Name the folder" },
     { "id": "ok", "action": "click", "target": { "name": "OK", "controlType": "Button", "window": "Create Folder" }, "caption": "Click OK" },
-    { "id": "created", "action": "waitFor", "target": { "name": "Invoices 2026", "controlType": "ListItem" }, "ms": 5000, "caption": "The new folder is in the list" }
+    { "id": "created", "action": "waitFor", "target": { "name": "Invoices 2026", "controlType": "DataItem" }, "ms": 5000, "caption": "The new folder is in the list" }
+  ],
+  "masks": [
+    { "element": { "name": "Invoices 2026", "controlType": "DataItem" }, "step": "ok", "name": "new folder row (its times are now)" },
+    { "element": { "name": "Invoices 2026", "controlType": "DataItem" }, "step": "created", "name": "new folder row (its times are now)" },
+    { "element": { "automationId": "StatusBar.Pane3", "controlType": "Edit" }, "step": "ok", "name": "status bar: time of the selected item" },
+    { "element": { "automationId": "StatusBar.Pane3", "controlType": "Edit" }, "step": "created", "name": "status bar: time of the selected item" }
   ]
 }

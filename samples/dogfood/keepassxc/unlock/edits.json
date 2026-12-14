@@ -1,0 +1,8 @@
+{
+  "edits": [
+    { "id": "password-caption", "kind": "caption", "at": { "stepId": "password" }, "text": "Type the database password" },
+    { "id": "unlock-caption", "kind": "caption", "at": { "stepId": "unlock" }, "text": "Click Unlock" },
+    { "id": "unlocked-caption", "kind": "caption", "at": { "stepId": "unlocked" }, "text": "The database is open: its entries are listed" },
+    { "id": "unlock-highlight", "kind": "highlight", "at": { "stepId": "unlock" }, "followElement": true }
+  ]
+}
