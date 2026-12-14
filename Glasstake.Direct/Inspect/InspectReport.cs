@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Glasstake.Direct.Inspect;
@@ -44,7 +45,15 @@ public sealed record InspectReport(
     int Total,
     int? Depth,
     bool Truncated,
-    IReadOnlyList<InspectEntry> Elements);
+    IReadOnlyList<InspectEntry> Elements)
+{
+    /// <summary>
+    /// Element masks suggested for values that look like they change between runs or machines (clocks, dates,
+    /// measurements, CPU and OS lines), for the author to confirm. Null when not asked for; empty when none were found.
+    /// Computed over all walked elements, not only those within <see cref="Depth"/>.
+    /// </summary>
+    public IReadOnlyList<MaskSuggestion>? Masks { get; init; }
+}
 
 /// <summary>
 /// Builds an <see cref="InspectReport"/> from the walked elements and suggests locators. Pure, so the rules are
@@ -53,20 +62,54 @@ public sealed record InspectReport(
 public static partial class Inspector
 {
     /// <summary>
-    /// Win32 menu items get automation ids from the proxy that may only be positions ("Item 3"); a new entry above
-    /// them shifts the id to another item (dogfood F8/P5). Such ids are not suggested.
+    /// Digits only ("3") or "Item 3" on list, tab, tree and data items: often the row's position, so a new row above
+    /// it gives the id to another element.
     /// </summary>
     [GeneratedRegex(@"^(Item\s*)?\d+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PositionalId();
 
+    /// <summary>
+    /// True when the id may be only a position, judged without the element's neighbours: Win32 menu ids in the
+    /// proxy's shape ("Item 3", "Separator 2"; <see cref="LocatorMatcher.LooksLikeWin32MenuId"/>) and numbered list,
+    /// tab, tree and data items. Menu ids of other frameworks (WPF, WinForms) are the app's own. With the walk at hand,
+    /// <see cref="IsPositionalId(ElementInfo, IReadOnlyList{ElementInfo})"/> tells a command id from a position.
+    /// </summary>
     public static bool IsPositionalId(string? id, string controlType) =>
-        id != null && controlType is "MenuItem" or "ListItem" or "TabItem" or "TreeItem" or "DataItem" && PositionalId().IsMatch(id);
+        id != null && (controlType == "MenuItem"
+            ? LocatorMatcher.LooksLikeWin32MenuId(id)
+            : controlType is "ListItem" or "TabItem" or "TreeItem" or "DataItem" && PositionalId().IsMatch(id));
+
+    /// <summary>
+    /// Whether <paramref name="element"/>'s automation id is only a position, using the rule U1 found for the Win32
+    /// menu proxy (dogfood P5, P12): an item that opens a submenu (every menu bar item, "Recent files") gets
+    /// "Item " + its 1-based position, a command item "Item " + the app's command id (Notepad++'s Word wrap is
+    /// "Item 44022"), separators "Separator " + their position. An "Item n" whose n is larger than the number of
+    /// entries in its menu (its siblings in the walk: same window, same path) cannot be a position, so it is a
+    /// command id and may be suggested. A small n stays positional: a command id that small cannot be told from a
+    /// position, and the name is the safe choice.
+    /// </summary>
+    public static bool IsPositionalId(ElementInfo element, IReadOnlyList<ElementInfo> all)
+    {
+        if (!IsPositionalId(element.AutomationId, element.ControlType))
+            return false;
+
+        if (element.ControlType != "MenuItem" || !element.AutomationId!.StartsWith("Item ", StringComparison.Ordinal))
+            return true;
+
+        if (!long.TryParse(element.AutomationId.AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+            return false;
+
+        var entries = all.Count(c => c.WindowTitle == element.WindowTitle && c.Path.SequenceEqual(element.Path) &&
+                                     (c.ControlType is "MenuItem" or "Separator" || LocatorMatcher.LooksLikeWin32MenuId(c.AutomationId)));
+
+        return number <= Math.Max(1, entries);
+    }
 
     /// <summary>
     /// The report of <paramref name="elements"/> as walked by <see cref="Uia.Elements"/> (windows in their order, the
     /// main window first). <paramref name="depth"/> limits the levels below each window; null shows all.
     /// </summary>
-    public static InspectReport Build(int processId, string? processName, IReadOnlyList<InspectedElement> elements, IReadOnlyList<string>? clicked = null, int? depth = null)
+    public static InspectReport Build(int processId, string? processName, IReadOnlyList<InspectedElement> elements, IReadOnlyList<string>? clicked = null, int? depth = null, bool masks = false)
     {
         var infos = elements.Select(s => s.Info).ToList();
         var main = MainWindow(infos);
@@ -88,7 +131,27 @@ public static partial class Inspector
                 element.Enabled, element.Offscreen, locator, finds, NotesOf(element, infos, finds)));
         }
 
-        return new InspectReport(processId, processName, windows, clicked ?? [], elements.Count, depth, elements.Count >= Uia.MaxElements, entries);
+        return new InspectReport(processId, processName, windows, clicked ?? [], elements.Count, depth, elements.Count >= Uia.MaxElements, entries)
+        {
+            Masks = masks ? MaskSuggestions.Suggest(infos, main) : null
+        };
+    }
+
+    /// <summary>
+    /// A saved report (<c>glasstake inspect --json</c>) built again from its elements, with today's rules for locators
+    /// and notes, and with mask suggestions when <paramref name="masks"/> is set: no app needs to run. The report must
+    /// list the whole tree (no depth limit), since uniqueness is judged over all elements.
+    /// </summary>
+    public static InspectReport Rebuild(InspectReport saved, bool masks = false)
+    {
+        if (saved.Depth != null)
+            throw new ArgumentException($"The report was written with a depth limit ({saved.Depth}); inspect the app again without --depth.");
+
+        var elements = saved.Elements
+            .Select(s => new InspectedElement(new ElementInfo(s.AutomationId, s.Name, s.ControlType, s.ClassName, s.Path ?? [], s.Bounds, s.Window ?? ""), s.Enabled, s.Offscreen))
+            .ToList();
+
+        return Build(saved.ProcessId, saved.ProcessName, elements, saved.Clicked ?? [], null, masks) with { Total = saved.Total, Truncated = saved.Truncated };
     }
 
     /// <summary>
@@ -98,18 +161,25 @@ public static partial class Inspector
     /// when it is the only one of its type in the window). The window is named for elements outside the main window
     /// (dialogs), then the class when that is what tells it apart. Finds is false when no such locator picks it.
     /// </summary>
-    public static (Locator Locator, bool Finds) Suggest(ElementInfo element, IReadOnlyList<ElementInfo> all, string? mainWindow = null)
+    public static (Locator Locator, bool Finds) Suggest(ElementInfo element, IReadOnlyList<ElementInfo> all, string? mainWindow = null) =>
+        Suggest(element, all, mainWindow, useName: true);
+
+    /// <summary>
+    /// <see cref="Suggest(ElementInfo, IReadOnlyList{ElementInfo}, string?)"/>, optionally without the name: an
+    /// element mask must not name the value it hides, which changes (<see cref="MaskSuggestions"/>).
+    /// </summary>
+    internal static (Locator Locator, bool Finds) Suggest(ElementInfo element, IReadOnlyList<ElementInfo> all, string? mainWindow, bool useName)
     {
         mainWindow ??= MainWindow(all);
 
         var window = element.WindowTitle != mainWindow && !string.IsNullOrEmpty(element.WindowTitle) ? element.WindowTitle : null;
         var sameWindow = all.Where(w => w.WindowTitle == element.WindowTitle).ToList();
 
-        var useId = element.AutomationId != null && !IsPositionalId(element.AutomationId, element.ControlType) &&
+        var useId = element.AutomationId != null && !IsPositionalId(element, sameWindow) &&
                     sameWindow.Count(c => c.AutomationId == element.AutomationId) == 1;
 
         var basic = useId ? new Locator(element.AutomationId, ControlType: element.ControlType, Window: window)
-            : element.Name != null ? new Locator(Name: element.Name, ControlType: element.ControlType, Window: window)
+            : useName && element.Name != null ? new Locator(Name: element.Name, ControlType: element.ControlType, Window: window)
             : new Locator(ControlType: element.ControlType, Window: window);
 
         //Plain first; then narrowed until the matcher picks this element.
@@ -164,7 +234,7 @@ public static partial class Inspector
         if (info.Name != null && sameWindow.Count(c => c.ControlType == info.ControlType && LocatorMatcher.Normalize(c.Name).Equals(LocatorMatcher.Normalize(info.Name), StringComparison.OrdinalIgnoreCase)) is > 1 and var names)
             notes.Add($"name shared by {names} {info.ControlType} elements");
 
-        if (IsPositionalId(info.AutomationId, info.ControlType))
+        if (IsPositionalId(info, sameWindow))
             notes.Add("automation id looks like a position (not suggested)");
 
         if (!finds)
