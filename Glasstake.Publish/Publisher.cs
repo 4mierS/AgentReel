@@ -24,6 +24,7 @@ public static class Publisher
 {
     /// <param name="checkFolder">The output of <c>glasstake check --reshoot</c> (check.json); null when the files are given by hand.</param>
     /// <param name="sources">Files given by hand; only for a single video.</param>
+    /// <param name="allowFailed">Publish guides that were forced from a failed take (they carry a warning).</param>
     public static async Task<IReadOnlyList<PublishOutcome>> PublishAsync(
         IReadOnlyList<PublishVideo> videos,
         string registryFolder,
@@ -33,7 +34,8 @@ public static class Publisher
         bool dryRun = false,
         IPullRequestApi? api = null,
         Func<string, string?>? environment = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool allowFailed = false)
     {
         if (sources is { Any: true } && videos.Count != 1)
             throw new PublishException("Files given by hand (video, gif, guide) need exactly one video.");
@@ -48,7 +50,7 @@ public static class Publisher
             try
             {
                 var check = entries.FirstOrDefault(f => string.Equals(f.Id, video.Id, StringComparison.OrdinalIgnoreCase));
-                var plan = PublishPlanner.Plan(video, check, checkFolder, sources, acceptPrivacy, dryRun, environment);
+                var plan = PublishPlanner.Plan(video, check, checkFolder, sources, acceptPrivacy, dryRun, environment, allowFailed);
 
                 if (plan.Request == null)
                 {

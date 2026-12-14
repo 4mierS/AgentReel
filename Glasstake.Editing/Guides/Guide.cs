@@ -37,6 +37,9 @@ public enum GuideShot
 /// <param name="CropDialogs">Crop the screenshot of a step inside a dialog to the dialog, so a change in the main window
 /// behind it does not change the dialog's screenshot.</param>
 /// <param name="DialogMargin">Pixels of plain background around a cropped dialog.</param>
+/// <param name="AllowFailed">Write the guide of a take whose steps failed (<see cref="ShotTake.Failed"/>). Off: export
+/// refuses it with <see cref="FailedTakeException"/>. On: the guide starts with a visible warning that lists the failed
+/// steps, and publish refuses it unless forced too.</param>
 public sealed record GuideOptions(
     CultureInfo? Culture = null,
     GuideCaptions Captions = GuideCaptions.Complement,
@@ -44,7 +47,8 @@ public sealed record GuideOptions(
     int Padding = 6,
     string? Title = null,
     bool CropDialogs = true,
-    int DialogMargin = 12);
+    int DialogMargin = 12,
+    bool AllowFailed = false);
 
 /// <summary>
 /// One step of a guide.
@@ -62,7 +66,16 @@ public sealed record GuideOptions(
 public sealed record GuideStep(int Number, string StepId, ShotAction Action, string Heading, string? Body, string AltText, string? Image, int? TakeMs, GuideShot Shot, Box? Element, string? Note = null, Box? Dialog = null);
 
 /// <param name="ShotList">The shot list's name, written into the header comment.</param>
-public sealed record GuideDocument(string ShotList, string Title, string? Intro, IReadOnlyList<GuideStep> Steps);
+/// <param name="Failure">The take's steps that did not play; null for a good take. Such a guide starts with a warning
+/// and carries <see cref="Guide.FailedTakeMarker"/>.</param>
+public sealed record GuideDocument(string ShotList, string Title, string? Intro, IReadOnlyList<GuideStep> Steps, GuideFailure? Failure = null);
+
+/// <summary>
+/// The steps that did not play in the take a guide was made from.
+/// </summary>
+/// <param name="StepIds">Their ids, in shot list order.</param>
+/// <param name="Lines">One line each, with the reason (<see cref="ShotTake.DescribeFailures"/>).</param>
+public sealed record GuideFailure(IReadOnlyList<string> StepIds, IReadOnlyList<string> Lines);
 
 /// <summary>
 /// A how-to in Markdown, made from a shot list and a filmed take: one section per step with its caption, the step in
@@ -73,6 +86,13 @@ public static class Guide
 {
     public const string FileName = "guide.md";
     public const string ImagesFolder = "images";
+
+    /// <summary>
+    /// The start of the comment line in guide.md that marks the guide of a failed take (written only when forced). The
+    /// failed step ids follow it, comma-separated. Publish looks for it (Glasstake.Publish's PublishPlanner.FailedTakeMarker
+    /// is the same text).
+    /// </summary>
+    public const string FailedTakeMarker = "<!-- Glasstake: failed take; steps that did not play: ";
 
     /// <summary>
     /// The steps of the guide. Steps that only wait or pause (and close the app) are left out unless they have a caption.
@@ -130,7 +150,8 @@ public static class Guide
         var title = FirstText(options.Title, draftGoal, list.Description, list.Name)!;
         var intro = FirstText(list.Description) is { } description && !string.Equals(description, title, StringComparison.Ordinal) ? description : null;
 
-        return new GuideDocument(list.Name, title, intro, steps);
+        var failure = take.Failed ? new GuideFailure(take.FailedSteps.Select(s => s.StepId).ToList(), take.DescribeFailures()) : null;
+        return new GuideDocument(list.Name, title, intro, steps, failure);
     }
 
     /// <summary>
@@ -164,7 +185,21 @@ public static class Guide
         var text = new StringBuilder();
 
         text.Append("<!-- Made by Glasstake from the shot list \"").Append(Comment(guide.ShotList)).Append("\". It is made again on every re-shoot: change the shot list or its captions, not this file. -->\n\n");
+        //Forced (allowFailed): visible on the page, and marked for publish, which refuses it unless forced again.
+        if (guide.Failure != null)
+            text.Append(FailedTakeMarker).Append(Comment(string.Join(", ", guide.Failure.StepIds))).Append(" -->\n\n");
+
         text.Append("# ").Append(Escape(guide.Title)).Append("\n\n");
+
+        if (guide.Failure != null)
+        {
+            text.Append("> **Warning: this guide is incomplete.** It was made from a take in which these steps did not play, so it does not show what the shot list describes:\n>\n");
+
+            foreach (var line in guide.Failure.Lines)
+                text.Append("> - ").Append(Escape(line)).Append('\n');
+
+            text.Append(">\n> Fix the shot list and film it again before publishing this guide.\n\n");
+        }
 
         if (guide.Intro != null)
             text.Append(Escape(guide.Intro)).Append("\n\n");

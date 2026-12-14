@@ -22,7 +22,7 @@ public sealed class GuideTools(RecordingSession session, ILogger<GuideTools> log
 {
     private readonly ShotListStore _store = new();
 
-    [McpServerTool(Name = "export_guide"), Description("Writes a Markdown how-to of a filmed shot list: guide.md plus images/<nn>-<step id>.png, one screenshot per step from the take (clicks show the element before the click with a highlight box, other steps show their result). Each step has its caption (anchored captions from add_caption/add_step_captions, else the shot list's) and the step in plain words. No dates or ids in the files: exporting the same take again gives identical files, so after a reshoot a git diff shows only what changed. The screenshots are scanned for private data on this machine and medium/high findings are covered; the result has a privacyWarning when something is still visible or the scan was off. Show the guide to the user before it is published.")]
+    [McpServerTool(Name = "export_guide"), Description("Writes a Markdown how-to of a filmed shot list: guide.md plus images/<nn>-<step id>.png, one screenshot per step from the take (clicks show the element before the click with a highlight box, other steps show their result). Each step has its caption (anchored captions from add_caption/add_step_captions, else the shot list's) and the step in plain words. No dates or ids in the files: exporting the same take again gives identical files, so after a reshoot a git diff shows only what changed. The screenshots are scanned for private data on this machine and medium/high findings are covered; the result has a privacyWarning when something is still visible or the scan was off. A take whose steps failed is refused (error listing the steps) unless allowFailed. Show the guide to the user before it is published.")]
     public async Task<GuideInfo> ExportGuide(
         [Description("Shot list name. Default: the shot list of recordingId.")] string? name = null,
         [Description("Recording id of a take filmed with film_shot_list or reshoot, or a version of it (a redacted or trimmed one). Default: the newest raw take of the shot list. Use an unedited take or a redacted version, not one with burned-in captions.")] string? recordingId = null,
@@ -33,6 +33,7 @@ public sealed class GuideTools(RecordingSession session, ILogger<GuideTools> log
         [Description("The guide's title. Default: the goal of the shot list's draft, else its description, else its name.")] string? title = null,
         [Description("Scan the screenshots for private data (Windows OCR, on this machine). Turn off only for a test app without real data.")] bool scanPrivacy = true,
         [Description("Cover medium and high findings with a solid box. Off: they stay and the result warns.")] bool redact = true,
+        [Description("Write the guide even though steps of the take failed (it then starts with a visible warning listing them, and publish refuses it unless forced). Only when the user asked for it; normally fix the shot list and film again.")] bool allowFailed = false,
         CancellationToken cancellationToken = default)
     {
         var culture = Culture(language);
@@ -63,7 +64,11 @@ public sealed class GuideTools(RecordingSession session, ILogger<GuideTools> log
 
         try
         {
-            result = await GuideExport.ExportAsync(source, output, new GuideOptions(culture, captionMode, highlight, Title: title), new GuidePrivacy(scanPrivacy, redact), cancellationToken);
+            result = await GuideExport.ExportAsync(source, output, new GuideOptions(culture, captionMode, highlight, Title: title, AllowFailed: allowFailed), new GuidePrivacy(scanPrivacy, redact), cancellationToken);
+        }
+        catch (FailedTakeException ex)
+        {
+            throw new McpException($"{ex.Message} Take '{RecordingSession.IdOf(recording)}'.", ex);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -84,7 +89,8 @@ public sealed class GuideTools(RecordingSession session, ILogger<GuideTools> log
         result.Changed,
         result.Removed,
         result.Redacted.Select(s => $"{s.Image}: {Editing.Privacy.RedactionPlan.Name(s.Kind)} {s.Masked}").ToList(),
-        result.PrivacyWarning);
+        result.PrivacyWarning,
+        result.Guide.Failure?.Lines);
 
     internal static CultureInfo? Culture(string? language) => (language ?? "en").Trim().ToLowerInvariant() switch
     {
@@ -147,4 +153,5 @@ public sealed record GuideStepInfo(int Number, string StepId, string Heading, st
 /// <param name="Removed">Screenshots of the last export that are not used anymore, deleted.</param>
 /// <param name="Redacted">What was covered in which screenshot (masked values only).</param>
 /// <param name="PrivacyWarning">Set when the screenshots were not scanned, or private data is still visible. Tell the user before the guide is published.</param>
-public sealed record GuideInfo(string Path, string RecordingId, string Title, IReadOnlyList<GuideStepInfo> Steps, IReadOnlyList<string> Changed, IReadOnlyList<string> Removed, IReadOnlyList<string> Redacted, string? PrivacyWarning);
+/// <param name="FailedSteps">Set when the guide was forced from a failed take (allowFailed): the steps that did not play.</param>
+public sealed record GuideInfo(string Path, string RecordingId, string Title, IReadOnlyList<GuideStepInfo> Steps, IReadOnlyList<string> Changed, IReadOnlyList<string> Removed, IReadOnlyList<string> Redacted, string? PrivacyWarning, IReadOnlyList<string>? FailedSteps = null);
