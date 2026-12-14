@@ -65,6 +65,19 @@ Source: `docs/dogfood.md` (F1–F18, P1–P10) and the final run in `docs/progre
 
 After wave 5: D3, a second dogfood run with the same apps plus one non-Win32 app (Qt or WinUI, P8), one run only.
 
+## Wave 6 (running): dogfood run 2 follow-ups
+
+Source: `docs/dogfood.md` "Run 2" (F19–F30, P11–P16) and `docs/progress/D3.md`.
+
+| Id | Task | Owns | Status |
+|---|---|---|---|
+| U2 | Menus in the player: P11 why the player loses Notepad++'s open `#32768` popup between "click View" and "click Word wrap" while inspect finds it (F23); P14 Qt `QMenu` popups (KeePassXC Tools/Entries, F27) among the app's top windows. Add diagnostics (top-level windows at a failed find) to the step error. | `Glasstake.Direct/Uia.cs`, `Glasstake.Direct/ShotPlayer.cs` (step loop, find/wait, foreground handling), `Glasstake.Direct/LocatorMatcher.cs` | open |
+| I3 | Inspect: P12 treat `Item <n>` as positional only where U1's rule does (submenu items), not command items (F24); P16 inspect suggests element masks (changing-looking values the author confirms; CLI `--masks`, MCP `inspect_app`), replacing `samples/dogfood/masks-from-inspect.ps1`'s pattern (F21). | `Glasstake.Direct/Inspect/`, `Glasstake.Cli/InspectCommand.cs`, `inspect_app` in `Glasstake.Mcp` | open |
+| X1 | P15 windows excluded from capture: detect `GetWindowDisplayAffinity` (WDA_EXCLUDEFROMCAPTURE/WDA_MONITOR) and all-black frames of the app's windows; fail the step (film/baseline) or warn (draft, inspect) with a clear message naming the app's setting (F28, KeePassXC). | `Glasstake.Direct/Visual/WindowFrames.cs` (detection helper only), new `Glasstake.Direct/Capture/` or `Glasstake.Capture/Exclusion*`, one call in the film/baseline path | open |
+| E1 | P13 non-elevated filming: when Glasstake runs elevated, launch the shot list's app (and setup commands that start it) with a medium-integrity token, e.g. the shell's (explorer's) token via `CreateProcessWithTokenW`/parent-process attribute; opt-out flag; if impossible, document a second CI user. Verify the title has no "[Administrator]" in CI (F25/F9). | new `Glasstake.Direct/Launch/`, the launch call in `ShotPlayer.cs`/setup runner (one hook), `docs/dogfood.md` note | open |
+
+After wave 6: D4, the third dogfood run (Notepad++ menus, KeePassXC menus, non-elevated titles, suggested masks), one run only.
+
 ## Later
 
 Text guide in German with translated captions; one Glasstake link that always serves the newest take; upload adapters (YouTube, help centers); Git LFS for large videos; a hosted Glasstake runner; FCPXML export for real editing in other editors.
