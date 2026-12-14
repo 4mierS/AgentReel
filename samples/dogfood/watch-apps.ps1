@@ -128,10 +128,11 @@ public static class DogfoodWindows
 if ($Start) {
   $stopFile = Join-Path $work "$Start.stop"
   $csv = Join-Path $work "$Start.csv"
-  Remove-Item $stopFile, $csv -ErrorAction SilentlyContinue
+  Remove-Item $stopFile, "$stopFile.ready", $csv -ErrorAction SilentlyContinue
   $job = Start-Job -Name "watch-$Start" -ArgumentList $env:DOGFOOD_APP_DIR, $stopFile, $csv, $native -ScriptBlock {
     param($dir, $stopFile, $csv, $native)
     Add-Type -TypeDefinition $native
+    New-Item -ItemType File -Force "$stopFile.ready" | Out-Null
     $self = [DogfoodWindows]::LogonSession($PID)
     $processes = @{}
     $seen = @{}
@@ -175,6 +176,10 @@ if ($Start) {
       Start-Sleep -Milliseconds 250
     }
   }
+  # Compiling the native helper takes a moment: wait until the job watches, or a short app run is missed (Run 3).
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (Test-Path "$stopFile.ready") -and $job.State -eq 'Running' -and $watch.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 200 }
+  if (-not (Test-Path "$stopFile.ready")) { Write-Host "::warning::The window watcher is not ready after $([int]$watch.Elapsed.TotalSeconds) s (job $($job.State))." }
   Write-Host "Watching the windows of $env:DOGFOOD_APP_DIR (job $($job.Id))."
   exit 0
 }
