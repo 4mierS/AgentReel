@@ -57,7 +57,8 @@ public sealed record ShotRunOptions
     public bool WatchInput { get; init; } = true;
 
     /// <summary>
-    /// Keeps going after a failed step (drift checks want every step's status); otherwise the rest is skipped.
+    /// Keeps going after a failed step (drift checks want every step's status). Off (the default, and always when
+    /// filming): the run stops at the first failed step, the rest is skipped and the app is not touched any further.
     /// </summary>
     public bool ContinueOnError { get; init; }
 
@@ -203,13 +204,14 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
             if (uia != null)
                 fit = Fit(list, uia);
 
-            var failed = false;
+            string? failed = null;
 
             foreach (var step in list.Steps)
             {
-                if (failed && !_options.ContinueOnError)
+                //Stopped: the app is in a state the list never expected, so nothing more is clicked or typed.
+                if (failed != null && !_options.ContinueOnError)
                 {
-                    results.Add(new StepResult(step.Id, step.Action, StepStatus.Skipped, watch.ElapsedMilliseconds, watch.ElapsedMilliseconds));
+                    results.Add(new StepResult(step.Id, step.Action, StepStatus.Skipped, watch.ElapsedMilliseconds, watch.ElapsedMilliseconds, Error: $"not played: step \"{failed}\" failed before it"));
                     continue;
                 }
 
@@ -268,7 +270,7 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
                 }
 
                 if (result.Status == StepStatus.Failed)
-                    failed = true;
+                    failed ??= step.Id;
 
                 results.Add(result);
 
@@ -451,7 +453,7 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
     {
         try
         {
-            if (WindowFrames.Capture(uia.ProcessId) is { } frame)
+            if (WindowFrames.Capture(uia.ProcessIds) is { } frame)
                 frames.Add(step.Id, frame, elapsedMs);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Runtime.InteropServices.ExternalException)
@@ -562,6 +564,8 @@ public sealed class ShotPlayer(ShotRunOptions? options = null)
         }
         finally
         {
+            //Helper processes the app started (7-Zip's 7zG.exe) outlive it and would lock its folder against an update.
+            uia?.Family?.CloseLeftovers();
             process.Dispose();
         }
     }

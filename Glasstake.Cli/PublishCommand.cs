@@ -35,10 +35,12 @@ internal static class PublishCommand
           --guide <folder>     Publish this guide folder (guide.md and images/; one --video only).
           --accept-privacy     Publish although Privacy Shield found something or did not scan (files by hand are never
                                scanned). Look at the video first.
+          --allow-failed       Publish a guide that was forced from a take whose steps failed (glasstake guide
+                               --allow-failed; it shows a warning). Without it such a guide is refused (exit 2).
           --dry-run            Show what would change; commit, push and open nothing.
 
         Exit codes: 0 published or nothing to publish, 1 error, 2 a video needs a person (waits for approval, privacy,
-        broken, failed).
+        broken, failed, a guide of a failed take).
         """;
 
     public static async Task<int> RunAsync(string[] args)
@@ -93,7 +95,7 @@ internal static class PublishCommand
             //Files given by hand: the person running the command chose them (C1's path; privacy needs --accept-privacy).
             if (sources.Any)
             {
-                outcomes.AddRange(await Publisher.PublishAsync([video], registry.Folder, check, sources, options.AcceptPrivacy, options.DryRun));
+                outcomes.AddRange(await Publisher.PublishAsync([video], registry.Folder, check, sources, options.AcceptPrivacy, options.DryRun, allowFailed: options.AllowFailed));
                 continue;
             }
 
@@ -106,7 +108,7 @@ internal static class PublishCommand
                 continue;
             }
 
-            var outcome = (await Publisher.PublishAsync([plan.Video], registry.Folder, plan.Check, null, plan.AcceptPrivacy, options.DryRun)).Single();
+            var outcome = (await Publisher.PublishAsync([plan.Video], registry.Folder, plan.Check, null, plan.AcceptPrivacy, options.DryRun, allowFailed: options.AllowFailed)).Single();
             outcomes.Add(entry?.State == ApprovalState.Pending && outcome.Result != null ? outcome with { NeedsPerson = true } : outcome);
 
             if (entry != null && outcome.Result is { State: not (PublishState.DryRun or PublishState.Skipped) } result)
@@ -243,15 +245,25 @@ internal sealed record PublishOptions(string? Check, string? File, string? Gif, 
 
     public PendingMode Pending { get; init; }
 
+    /// <summary>
+    /// Publish guides forced from a failed take.
+    /// </summary>
+    public bool AllowFailed { get; init; }
+
     public static PublishOptions Parse(string[] args)
     {
         var options = new PublishOptions(null, null, null, null, false, false);
 
         for (var i = 0; i < args.Length; i++)
         {
-            if (args[i] is "--accept-privacy" or "--dry-run")
+            if (args[i] is "--accept-privacy" or "--dry-run" or "--allow-failed")
             {
-                options = args[i] == "--dry-run" ? options with { DryRun = true } : options with { AcceptPrivacy = true };
+                options = args[i] switch
+                {
+                    "--dry-run" => options with { DryRun = true },
+                    "--allow-failed" => options with { AllowFailed = true },
+                    _ => options with { AcceptPrivacy = true }
+                };
                 continue;
             }
 

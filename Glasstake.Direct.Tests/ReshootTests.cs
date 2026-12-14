@@ -10,12 +10,20 @@ namespace Glasstake.Direct.Tests;
 /// <summary>
 /// The evergreen-video proof: film the sample app (v1), anchor a caption and an element highlight to the Export step,
 /// then re-shoot against v2 (Export moved to the right, Refresh removed). The edits must land on the Export step of the
-/// new take, the highlight must follow the button, and the edit on Refresh must be dropped and reported.
+/// new take, the highlight must follow the button, and the edit on Refresh must be dropped and reported. Since F1 a
+/// re-shoot stops at a failed step, so the v2 shot list no longer has the Refresh step (the author removed it after
+/// drift reported it missing); <see cref="FilmStopsTests"/> covers a re-shoot that hits the missing step.
 /// </summary>
 [Collection("Desktop")]
 public class ReshootTests
 {
     private static readonly string SampleApp = Path.Combine(AppContext.BaseDirectory, "Glasstake.Direct.SampleApp.exe");
+
+    internal static ShotList Invoice(bool v2, bool withRefresh = true)
+    {
+        var list = Invoice(v2);
+        return withRefresh ? list : list.WithSteps(list.Steps.Where(w => w.Id != "refresh").ToList());
+    }
 
     private static ShotList Invoice(bool v2) => new()
     {
@@ -63,12 +71,13 @@ public class ReshootTests
                 new AnchoredEdit("refresh", AnchorKind.Caption, new StepAnchor("refresh"), "Refresh first")
             ]);
 
-            var result = await ShotFilm.ReshootAsync(capture, Invoice(true), edits, options, "Test");
+            var result = await ShotFilm.ReshootAsync(capture, Invoice(true, withRefresh: false), edits, options, "Test");
             var take = result.Film.Take;
 
             Assert.Equal(v1.Recording.Id, Takes.Latest("invoice-export", result.Film.Recording.Id)?.Recording.Id);
-            Assert.False(take.Find("refresh")!.Played);
-            Assert.Contains(result.AutoCuts, cut => cut.StepId == "refresh");
+            Assert.False(take.Failed);
+            Assert.Null(take.Find("refresh"));
+            Assert.Empty(result.AutoCuts);
 
             //Both Export edits are placed on the Export step of the new take.
             var caption = result.Edits.Placed.Single(s => s.Edit.Id == "caption");
@@ -84,10 +93,9 @@ public class ReshootTests
 
             var dropped = Assert.Single(result.Edits.Dropped);
             Assert.Equal("refresh", dropped.Edit.Id);
-            Assert.Contains("missing", dropped.Reason);
+            Assert.Contains("not in the shot list anymore", dropped.Reason);
 
-            //A version for review: cut where Refresh waited, caption and highlight drawn, pending review.
-            Assert.True(result.Version.Duration < result.Film.Recording.Duration);
+            //A version for review: caption and highlight drawn, pending review.
             Assert.Equal(ReviewVerdict.Pending, ReviewFiles.ReadReview(result.Version.Folder)!.Verdict);
             Assert.Contains("Dropped caption", result.Summary);
 
