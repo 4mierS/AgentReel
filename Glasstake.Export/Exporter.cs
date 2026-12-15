@@ -74,14 +74,19 @@ public static class Exporter
 
             using (writer)
             {
+                var timed = request.Painter as ITimedPainter;
+                var time = 0;
+
                 for (var i = 0; i < request.Frames.Count; i++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
                     var frame = request.Frames[i];
                     reader.Read(frame.Path, pixels);
+                    timed?.Seek(time);
                     request.Painter?.Paint(pixels, request.Width, request.Height, painted);
                     writer.Add(painted, frame.DelayMs);
+                    time += frame.DelayMs;
                     progress?.Report(new ExportProgress(i + 1, request.Frames.Count));
                 }
 
