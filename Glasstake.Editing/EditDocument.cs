@@ -5,6 +5,7 @@ using System.Windows.Media;
 using Glasstake.Core;
 using Glasstake.Direct;
 using Glasstake.Editing.Shots;
+using Glasstake.Editing.Style;
 
 namespace Glasstake.Editing;
 
@@ -74,9 +75,34 @@ public abstract record OverlayItem(Guid Id, int SourceStartMs, int SourceEndMs)
     public abstract string Label { get; }
 
     public abstract Action<DrawingContext, int, int> Drawing(int width, int height);
+
+    #region A3: overlay style
+
+    /// <summary>
+    /// The overlay's own style (font, colors, free position, fades); null for none.
+    /// </summary>
+    public virtual OverlayStyle? OwnStyle => null;
+
+    /// <summary>
+    /// The drawing with <paramref name="defaults"/> (the brand's overlay style) under the overlay's own style.
+    /// </summary>
+    public virtual Action<DrawingContext, int, int> Drawing(int width, int height, OverlayStyle? defaults) => Drawing(width, height);
+
+    /// <summary>
+    /// Fade-in and fade-out times. Redactions never fade: what they cover must not show for a single frame.
+    /// </summary>
+    public (int In, int Out) Fade(OverlayStyle? defaults)
+    {
+        if (Kind == "redaction" || OverlayStyle.Merge(OwnStyle, defaults) is not { } style)
+            return (0, 0);
+
+        return (style.FadeInMs ?? 0, style.FadeOutMs ?? 0);
+    }
+
+    #endregion
 }
 
-public sealed record CaptionItem(Guid Id, int SourceStartMs, int SourceEndMs, string Text, CaptionPosition Position) : OverlayItem(Id, SourceStartMs, SourceEndMs)
+public sealed record CaptionItem(Guid Id, int SourceStartMs, int SourceEndMs, string Text, CaptionPosition Position, OverlayStyle? Style = null) : OverlayItem(Id, SourceStartMs, SourceEndMs)
 {
     public static readonly Color Foreground = Colors.White;
     public static readonly Color Background = Color.FromArgb(0xB4, 0, 0, 0);
@@ -85,13 +111,17 @@ public sealed record CaptionItem(Guid Id, int SourceStartMs, int SourceEndMs, st
 
     public override string Label => Text;
 
-    public override Action<DrawingContext, int, int> Drawing(int width, int height) => Overlay.Caption(Text, Position, null, Foreground, Background);
+    public override Action<DrawingContext, int, int> Drawing(int width, int height) => Drawing(width, height, null);
+
+    public override OverlayStyle? OwnStyle => Style;
+
+    public override Action<DrawingContext, int, int> Drawing(int width, int height, OverlayStyle? defaults) => Overlay.Caption(Text, Position, OverlayStyle.Merge(Style, defaults));
 }
 
 /// <summary>
 /// An outline around <paramref name="Bounds"/> (pixels of the recording).
 /// </summary>
-public sealed record HighlightItem(Guid Id, int SourceStartMs, int SourceEndMs, Rect Bounds, HighlightShape Shape, bool DimOutside) : OverlayItem(Id, SourceStartMs, SourceEndMs), IAreaOverlay
+public sealed record HighlightItem(Guid Id, int SourceStartMs, int SourceEndMs, Rect Bounds, HighlightShape Shape, bool DimOutside, OverlayStyle? Style = null) : OverlayItem(Id, SourceStartMs, SourceEndMs), IAreaOverlay
 {
     public static readonly Color Color = Color.FromRgb(0xE5, 0x48, 0x4D);
 
@@ -101,7 +131,15 @@ public sealed record HighlightItem(Guid Id, int SourceStartMs, int SourceEndMs, 
 
     public static double Thickness(int height) => Math.Max(2, Math.Round(height / 270.0));
 
-    public override Action<DrawingContext, int, int> Drawing(int width, int height) => Overlay.Highlight(Bounds, Shape, Color, Thickness(height), DimOutside);
+    public override Action<DrawingContext, int, int> Drawing(int width, int height) => Drawing(width, height, null);
+
+    public override OverlayStyle? OwnStyle => Style;
+
+    public override Action<DrawingContext, int, int> Drawing(int width, int height, OverlayStyle? defaults)
+    {
+        var style = OverlayStyle.Merge(Style, defaults) ?? OverlayStyle.Empty;
+        return Overlay.Highlight(Bounds, Shape, style.ColorOrDefault, style.Thickness ?? Thickness(height), DimOutside, style.Dim ?? OverlayStyle.DefaultDim);
+    }
 
     public OverlayItem WithBounds(Rect bounds) => this with { Bounds = bounds };
 }
@@ -261,9 +299,15 @@ public sealed class EditDocument
 
             edits.Add(item switch
             {
-                CaptionItem caption => new AnchoredEdit(AnchoredEdit.NewId(), AnchorKind.Caption, at, caption.Text, caption.Position),
+                CaptionItem caption => new AnchoredEdit(AnchoredEdit.NewId(), AnchorKind.Caption, at, caption.Text, caption.Position,
+                    FontSize: caption.Style?.FontSize, Style: caption.Style is { } captionStyle ? (captionStyle with { FontSize = null }).Validate() : null),
                 HighlightItem highlight => new AnchoredEdit(AnchoredEdit.NewId(), AnchorKind.Highlight, at, Area: follow ? null : BoxOf(highlight.Bounds),
-                    FollowElement: follow, Padding: anchor.Padding, Shape: highlight.Shape, DimOutside: highlight.DimOutside),
+                    FollowElement: follow, Padding: anchor.Padding, Shape: highlight.Shape, DimOutside: highlight.DimOutside,
+                    Thickness: highlight.Style?.Thickness, Style: highlight.Style is { } highlightStyle ? (highlightStyle with { Thickness = null }).Validate() : null),
+                ArrowItem arrow => new AnchoredEdit(AnchoredEdit.NewId(), AnchorKind.Arrow, at, Area: follow ? null : BoxOf(arrow.Bounds),
+                    FollowElement: follow, Padding: anchor.Padding, Thickness: arrow.Style?.Thickness, Style: arrow.Style is { } arrowStyle ? (arrowStyle with { Thickness = null }).Validate() : null),
+                BadgeItem badge => new AnchoredEdit(AnchoredEdit.NewId(), AnchorKind.Badge, at, badge.Text, Area: follow ? null : BoxOf(badge.Bounds),
+                    FollowElement: follow, Padding: anchor.Padding, FontSize: badge.Style?.FontSize, Style: badge.Style is { } badgeStyle ? (badgeStyle with { FontSize = null }).Validate() : null),
                 RedactionItem redaction => new AnchoredEdit(AnchoredEdit.NewId(), AnchorKind.Redaction, at, Area: follow ? null : BoxOf(redaction.Bounds),
                     FollowElement: follow, Padding: anchor.Padding),
                 _ => throw new NotSupportedException($"{item.Kind} overlays cannot be anchored.")
@@ -349,10 +393,11 @@ public sealed class EditDocument
     /// Splits the clips where overlays start and end, so each overlay covers whole frames, and lists what to draw where
     /// (in <see cref="Layer"/> order).
     /// </summary>
-    public static RenderPlan Plan(IReadOnlyList<Clip> clips, EditState state, int width, int height)
+    /// <param name="defaults">The brand's overlay style (A3), under each overlay's own style; null for Glasstake's defaults.</param>
+    public static RenderPlan Plan(IReadOnlyList<Clip> clips, EditState state, int width, int height, OverlayStyle? defaults = null)
     {
         var placed = Place(clips, state.Overlays);
-        var split = Clips.Split(clips, placed.SelectMany(s => new[] { s.StartMs, s.EndMs }));
+        var split = Clips.Split(clips, placed.SelectMany(s => new[] { s.StartMs, s.EndMs }).Concat(placed.SelectMany(s => FadeTicks(s, defaults))));
         var starts = new List<int>(split.Count);
         var elapsed = 0;
 
@@ -369,14 +414,77 @@ public sealed class EditDocument
             var first = starts.FindIndex(f => f >= overlay.StartMs);
             var count = first < 0 ? 0 : starts.Skip(first).TakeWhile(t => t < overlay.EndMs).Count();
 
-            if (count > 0)
-                draws.Add((first, count, overlay.Item.Drawing(width, height)));
+            if (count <= 0)
+                continue;
+
+            var draw = overlay.Item.Drawing(width, height, defaults);
+            var (fadeIn, fadeOut) = overlay.Item.Fade(defaults);
+
+            if (fadeIn <= 0 && fadeOut <= 0)
+            {
+                draws.Add((first, count, draw));
+                continue;
+            }
+
+            //Frames in a fade get their own opacity; the frames between them are drawn as one run.
+            var run = -1;
+
+            for (var i = first; i < first + count; i++)
+            {
+                var opacity = OverlayStyle.Opacity(overlay.StartMs, overlay.EndMs, starts[i] + split[i].Delay / 2.0, fadeIn, fadeOut);
+
+                if (opacity >= 0.999)
+                {
+                    if (run < 0)
+                        run = i;
+
+                    continue;
+                }
+
+                if (run >= 0)
+                {
+                    draws.Add((run, i - run, draw));
+                    run = -1;
+                }
+
+                if (opacity > 0.001)
+                    draws.Add((i, 1, Overlay.Faded(draw, opacity)));
+            }
+
+            if (run >= 0)
+                draws.Add((run, first + count - run, draw));
         }
 
         var record = new EditRecord("", "", "studio", Steps(state, placed), split.Select(s => s.Span).ToList(),
             placed.Select(s => new EditMark(s.Item.Kind, s.StartMs, s.EndMs, s.Item.Label)).ToList(), DateTime.Now);
 
         return new RenderPlan(Clips.ToFrames(split), draws, record);
+    }
+
+    /// <summary>
+    /// How often a fade changes the picture.
+    /// </summary>
+    public const int FadeStepMs = 40;
+
+    /// <summary>
+    /// Where the frames of a fading overlay are split, so its opacity can change every <see cref="FadeStepMs"/>.
+    /// </summary>
+    private static IEnumerable<int> FadeTicks(PlacedOverlay overlay, OverlayStyle? defaults)
+    {
+        var (fadeIn, fadeOut) = overlay.Item.Fade(defaults);
+        var half = Math.Max(1, overlay.EndMs - overlay.StartMs) / 2;
+
+        for (var t = FadeStepMs; t < Math.Min(fadeIn, half); t += FadeStepMs)
+            yield return overlay.StartMs + t;
+
+        if (fadeIn > 0)
+            yield return overlay.StartMs + Math.Min(fadeIn, half);
+
+        for (var t = FadeStepMs; t < Math.Min(fadeOut, half); t += FadeStepMs)
+            yield return overlay.EndMs - t;
+
+        if (fadeOut > 0)
+            yield return overlay.EndMs - Math.Min(fadeOut, half);
     }
 
     /// <summary>
@@ -390,7 +498,7 @@ public sealed class EditDocument
 
         var state = State;
         var clips = await ComputeAsync(state, token);
-        var plan = Plan(clips, state, Source.Width, Source.Height);
+        var plan = Plan(clips, state, Source.Width, Source.Height, StyleLocation.OverlaysOf(Source));
 
         return await Task.Run(() => RecordingLibrary.Derive(Source, plan.Frames, plan.Record, project =>
         {

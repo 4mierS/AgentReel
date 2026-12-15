@@ -1085,4 +1085,143 @@
   <data name="CursorSaveFailed" xml:space="preserve">
     <value>Der Mauszeiger ließ sich nicht speichern</value>
   </data>
+  <!--A3: overlay style and brand.-->
+  <data name="OverlayStyleSection" xml:space="preserve">
+    <value>STIL</value>
+  </data>
+  <data name="OverlayArrow" xml:space="preserve">
+    <value>PFEIL</value>
+  </data>
+  <data name="OverlayBadge" xml:space="preserve">
+    <value>NUMMER</value>
+  </data>
+  <data name="OverlayAddArrow" xml:space="preserve">
+    <value>Pfeil</value>
+  </data>
+  <data name="OverlayAddBadge" xml:space="preserve">
+    <value>Nummer</value>
+  </data>
+  <data name="OverlayAddArrowTip" xml:space="preserve">
+    <value>Füge einen Pfeil hinzu, der auf das Element des Schritts zeigt (oder auf die Bildmitte).</value>
+  </data>
+  <data name="OverlayAddBadgeTip" xml:space="preserve">
+    <value>Füge eine Nummer auf dem Element des Schritts hinzu (oder in der Bildmitte).</value>
+  </data>
+  <data name="OverlayFont" xml:space="preserve">
+    <value>Schrift</value>
+  </data>
+  <data name="OverlaySize" xml:space="preserve">
+    <value>Größe</value>
+  </data>
+  <data name="OverlayAuto" xml:space="preserve">
+    <value>Automatisch</value>
+  </data>
+  <data name="OverlayFromBrand" xml:space="preserve">
+    <value>Von der Marke</value>
+  </data>
+  <data name="OverlayTextColor" xml:space="preserve">
+    <value>Textfarbe</value>
+  </data>
+  <data name="OverlayBackdrop" xml:space="preserve">
+    <value>Hinter dem Text</value>
+  </data>
+  <data name="OverlayBackdropBox" xml:space="preserve">
+    <value>Kasten</value>
+  </data>
+  <data name="OverlayBackdropShadow" xml:space="preserve">
+    <value>Schatten</value>
+  </data>
+  <data name="OverlayBackdropNone" xml:space="preserve">
+    <value>Nichts</value>
+  </data>
+  <data name="OverlayBoxColor" xml:space="preserve">
+    <value>Kastenfarbe</value>
+  </data>
+  <data name="OverlayColor" xml:space="preserve">
+    <value>Farbe</value>
+  </data>
+  <data name="OverlayThickness" xml:space="preserve">
+    <value>Linie</value>
+  </data>
+  <data name="OverlayDimStrength" xml:space="preserve">
+    <value>Abdunkeln</value>
+  </data>
+  <data name="OverlayFadeIn" xml:space="preserve">
+    <value>Einblenden</value>
+  </data>
+  <data name="OverlayFadeOut" xml:space="preserve">
+    <value>Ausblenden</value>
+  </data>
+  <data name="OverlayOff" xml:space="preserve">
+    <value>Aus</value>
+  </data>
+  <data name="OverlayMs" xml:space="preserve">
+    <value>{0} ms</value>
+    <comment>{0}: milliseconds</comment>
+  </data>
+  <data name="OverlayPixels" xml:space="preserve">
+    <value>{0} px</value>
+    <comment>{0}: pixels</comment>
+  </data>
+  <data name="OverlayPercent" xml:space="preserve">
+    <value>{0} %</value>
+    <comment>{0}: percent</comment>
+  </data>
+  <data name="OverlayCaptionDragHint" xml:space="preserve">
+    <value>Zieh den Text im Bild an eine beliebige Stelle.</value>
+  </data>
+  <data name="OverlayResetPosition" xml:space="preserve">
+    <value>Position zurücksetzen</value>
+  </data>
+  <data name="OverlayArrowHint" xml:space="preserve">
+    <value>Zieh den Rahmen, um das Ziel zu verschieben, und den runden Griff für den Anfang des Pfeils.</value>
+  </data>
+  <data name="OverlayBadgeText" xml:space="preserve">
+    <value>Nummer oder Zeichen</value>
+  </data>
+  <data name="OverlayRemoveArrow" xml:space="preserve">
+    <value>Pfeil entfernen</value>
+  </data>
+  <data name="OverlayRemoveBadge" xml:space="preserve">
+    <value>Nummer entfernen</value>
+  </data>
+  <data name="KindArrow" xml:space="preserve">
+    <value>Pfeil</value>
+  </data>
+  <data name="KindBadge" xml:space="preserve">
+    <value>Nummer „{0}“</value>
+    <comment>{0}: the badge's label</comment>
+  </data>
+  <data name="BrandSection" xml:space="preserve">
+    <value>MARKE</value>
+  </data>
+  <data name="BrandHint" xml:space="preserve">
+    <value>Eine Marke hält deine Farben, die Schrift und das Aussehen für alle Videos fest. Was du für dieses Video einstellst, geht vor.</value>
+  </data>
+  <data name="BrandNone" xml:space="preserve">
+    <value>Keine Marke</value>
+  </data>
+  <data name="BrandAllVideos" xml:space="preserve">
+    <value>{0} (alle Videos)</value>
+    <comment>{0}: brand name</comment>
+  </data>
+  <data name="BrandFile" xml:space="preserve">
+    <value>Datei {0}</value>
+    <comment>{0}: path of a brand file</comment>
+  </data>
+  <data name="BrandNamePlaceholder" xml:space="preserve">
+    <value>Name der Marke</value>
+  </data>
+  <data name="BrandSave" xml:space="preserve">
+    <value>Als Marke speichern</value>
+  </data>
+  <data name="BrandSaveTip" xml:space="preserve">
+    <value>Speichert das Aussehen dieses Videos und den Stil des ausgewählten Texts, der Hervorhebung, des Pfeils oder der Nummer als Marke. Nenn sie „default“, damit sie für alle Videos gilt.</value>
+  </data>
+  <data name="BrandSaved" xml:space="preserve">
+    <value>Marke gespeichert</value>
+  </data>
+  <data name="BrandFailed" xml:space="preserve">
+    <value>Die Marke ließ sich nicht speichern</value>
+  </data>
 </root>

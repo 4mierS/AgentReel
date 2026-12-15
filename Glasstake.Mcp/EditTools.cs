@@ -6,6 +6,7 @@ using System.Windows.Media;
 using Glasstake.Direct;
 using Glasstake.Editing;
 using Glasstake.Editing.Shots;
+using Glasstake.Editing.Style;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -68,17 +69,23 @@ public sealed class EditTools(RecordingSession session)
             shortened.Select(s => new ShortenedPause(s.StartMs, s.FromMs, s.ToMs)).ToList());
     }
 
-    [McpServerTool(Name = "add_caption"), Description("Burns a text caption into the frames shown from startMs to endMs. Saves the result as a new recording; the original stays unchanged. Check the result with get_preview.")]
+    [McpServerTool(Name = "add_caption"), Description("Burns a text caption into the frames shown from startMs to endMs. Saves the result as a new recording; the original stays unchanged (the user reviews it with request_review). Style values not given come from the brand (set_style with editBrand), else the defaults. Check the result with get_preview.")]
     public async Task<RecordingInfo> AddCaption(
         [Description("The caption. Long text wraps, line breaks are kept.")] string text,
         [Description("Recording id. Default: the newest recording, also one the user made in Glasstake Studio.")] string? recordingId = null,
         [Description("Start of the caption, in milliseconds from the start.")] int startMs = 0,
         [Description("End of the caption, in milliseconds from the start. Default: the end of the recording.")] int? endMs = null,
-        [Description("One of: top, center, bottom.")] string position = "bottom",
-        [Description("Font size in pixels of the recording. Default: about 1/22 of its height.")] double? fontSize = null,
-        [Description("Text color as #RRGGBB, #AARRGGBB or a name like white.")] string textColor = "#FFFFFF",
-        [Description("Box color behind the text as #RRGGBB, #AARRGGBB or a name. #00000000 for no box.")] string backgroundColor = "#B4000000",
-        [Description("For a recording filmed from a shot list: anchor the caption to this step instead of startMs/endMs. It is saved with the shot list, so reshoot puts it on the same step of every new take (text, position and size; colors are the default ones).")] string? stepId = null,
+        [Description("One of: top, center, bottom. x and y override it.")] string position = "bottom",
+        [Description("Font size in pixels of the recording. Default: the brand's, else about 1/22 of its height.")] double? fontSize = null,
+        [Description("Text color as #RRGGBB, #AARRGGBB or a name like white. Default: the brand's, else white.")] string? textColor = null,
+        [Description("Box color behind the text as #RRGGBB, #AARRGGBB or a name. #00000000 for no box. Default: the brand's, else black at 70 %.")] string? backgroundColor = null,
+        [Description("Font family, like Segoe UI, Arial or Consolas. Default: the brand's, else Segoe UI.")] string? font = null,
+        [Description("What is behind the text: box (default), shadow (no box, a soft shadow under the letters) or none.")] string? backdrop = null,
+        [Description("Free position: the caption's center as a fraction of the width, 0 (left) to 1 (right). Default: centered.")] double? x = null,
+        [Description("Free position: the caption's center as a fraction of the height, 0 (top) to 1 (bottom). Default: from position.")] double? y = null,
+        [Description("Fade in over this many milliseconds (0 to 5000).")] int? fadeInMs = null,
+        [Description("Fade out over this many milliseconds (0 to 5000).")] int? fadeOutMs = null,
+        [Description("For a recording filmed from a shot list: anchor the caption to this step instead of startMs/endMs. It is saved with the shot list, so reshoot puts it on the same step of every new take, with its style.")] string? stepId = null,
         [Description("With stepId: start this many milliseconds into the step.")] int stepOffsetMs = 0,
         [Description("With stepId: show for this many milliseconds. Default: until the end of the step (or of endStepId).")] int? stepDurationMs = null,
         [Description("With stepId: show until the end of this later step.")] string? endStepId = null)
@@ -90,18 +97,19 @@ public sealed class EditTools(RecordingSession session)
             throw new McpException("fontSize must be between 0 and 500.");
 
         var captionPosition = ParseEnum<CaptionPosition>(position, nameof(position));
-        var draw = Overlay.Caption(text, captionPosition, fontSize, ParseColor(textColor, nameof(textColor)), ParseColor(backgroundColor, nameof(backgroundColor)));
+        var style = StyleOf(font: font, textColor: textColor, boxColor: backgroundColor, backdrop: backdrop, x: x, y: y, fadeInMs: fadeInMs, fadeOutMs: fadeOutMs);
 
         if (stepId != null)
         {
-            var anchored = new AnchoredEdit(AnchoredEdit.NewId(), AnchorKind.Caption, Anchor(stepId, stepOffsetMs, stepDurationMs, endStepId), text, captionPosition, FontSize: fontSize);
-            return await DrawAnchoredAsync(recordingId, anchored, _ => draw, "add_caption", "caption", text);
+            var anchored = new AnchoredEdit(AnchoredEdit.NewId(), AnchorKind.Caption, Anchor(stepId, stepOffsetMs, stepDurationMs, endStepId), text, captionPosition, FontSize: fontSize, Style: style);
+            return await DrawAnchoredAsync(recordingId, anchored, "add_caption", "caption", text);
         }
 
-        return await DrawAsync(recordingId, startMs, endMs, draw, "add_caption", "caption", text);
+        var captionStyle = OverlayStyle.Merge(fontSize == null ? null : new OverlayStyle(FontSize: fontSize), style);
+        return await DrawItemAsync(recordingId, startMs, endMs, (start, end) => new CaptionItem(Guid.NewGuid(), start, end, text, captionPosition, captionStyle), "add_caption", "caption", text);
     }
 
-    [McpServerTool(Name = "add_highlight"), Description("Draws a rectangle or ellipse around an area in the frames shown from startMs to endMs, optionally darkening everything else. Coordinates are pixels of the recording (see width and height of the recording; get_preview may show it scaled down). Saves the result as a new recording; the original stays unchanged.")]
+    [McpServerTool(Name = "add_highlight"), Description("Draws a rectangle or ellipse around an area in the frames shown from startMs to endMs, optionally darkening everything else. Coordinates are pixels of the recording (see width and height of the recording; get_preview may show it scaled down). Saves the result as a new recording; the original stays unchanged. Style values not given come from the brand, else the defaults.")]
     public async Task<RecordingInfo> AddHighlight(
         [Description("Left edge of the area, in pixels of the recording. Not needed with followElement.")] int? x = null,
         [Description("Top edge of the area, in pixels of the recording.")] int? y = null,
@@ -111,9 +119,12 @@ public sealed class EditTools(RecordingSession session)
         [Description("Start of the highlight, in milliseconds from the start.")] int startMs = 0,
         [Description("End of the highlight, in milliseconds from the start. Default: the end of the recording.")] int? endMs = null,
         [Description("One of: rectangle, ellipse.")] string shape = "rectangle",
-        [Description("Outline color as #RRGGBB, #AARRGGBB or a name like red.")] string color = "#E81123",
-        [Description("Outline thickness in pixels. 0 draws no outline.")] double thickness = 4,
+        [Description("Outline color as #RRGGBB, #AARRGGBB or a name like red. Default: the brand's, else red.")] string? color = null,
+        [Description("Outline thickness in pixels. 0 draws no outline. Default: the brand's, else 4.")] double? thickness = null,
         [Description("Darken everything outside the area.")] bool dimOutside = false,
+        [Description("With dimOutside: how dark, 0 (not at all) to 1 (black). Default: the brand's, else 0.5.")] double? dim = null,
+        [Description("Fade in over this many milliseconds (0 to 5000).")] int? fadeInMs = null,
+        [Description("Fade out over this many milliseconds (0 to 5000).")] int? fadeOutMs = null,
         [Description("For a recording filmed from a shot list: anchor the highlight to this step instead of startMs/endMs. It is saved with the shot list, so reshoot puts it on the same step of every new take.")] string? stepId = null,
         [Description("With stepId: start this many milliseconds into the step.")] int stepOffsetMs = 0,
         [Description("With stepId: show for this many milliseconds. Default: until the end of the step (or of endStepId).")] int? stepDurationMs = null,
@@ -130,7 +141,10 @@ public sealed class EditTools(RecordingSession session)
             throw new McpException("With thickness 0 and dimOutside false nothing would be drawn.");
 
         var highlightShape = ParseEnum<HighlightShape>(shape, nameof(shape));
-        var outline = ParseColor(color, nameof(color));
+        var style = StyleOf(color: color, dim: dim, fadeInMs: fadeInMs, fadeOutMs: fadeOutMs);
+
+        //Without a thickness here or in the brand, highlights of this tool keep their 4 pixels.
+        var outline = thickness ?? (StyleLocation.OverlaysOf(project)?.Thickness == null ? 4 : null);
 
         if (followElement && stepId == null)
             throw new McpException("followElement needs stepId: the element is the one that step works on.");
@@ -139,15 +153,125 @@ public sealed class EditTools(RecordingSession session)
         {
             Box? area = followElement ? null : Area(project, x, y, width, height);
             var anchored = new AnchoredEdit(AnchoredEdit.NewId(), AnchorKind.Highlight, Anchor(stepId, stepOffsetMs, stepDurationMs, endStepId), Area: area, FollowElement: followElement,
-                Padding: Math.Clamp(padding, 0, 200), Shape: highlightShape, DimOutside: dimOutside, Thickness: thickness);
+                Padding: Math.Clamp(padding, 0, 200), Shape: highlightShape, DimOutside: dimOutside, Thickness: outline, Style: style);
 
-            return await DrawAnchoredAsync(RecordingSession.IdOf(project), anchored, rect => Overlay.Highlight(rect, highlightShape, outline, thickness, dimOutside), "add_highlight", "highlight", null);
+            return await DrawAnchoredAsync(RecordingSession.IdOf(project), anchored, "add_highlight", "highlight", null);
         }
 
         var fixedArea = Area(project, x, y, width, height);
-        var draw = Overlay.Highlight(new Rect(fixedArea.X, fixedArea.Y, fixedArea.Width, fixedArea.Height), highlightShape, outline, thickness, dimOutside);
-        return await DrawAsync(RecordingSession.IdOf(project), startMs, endMs, draw, "add_highlight", "highlight", $"{shape.ToLowerInvariant()} at {fixedArea.X}, {fixedArea.Y}, {fixedArea.Width}x{fixedArea.Height}");
+        var highlightStyle = OverlayStyle.Merge(outline == null ? null : new OverlayStyle(Thickness: outline), style);
+        return await DrawItemAsync(RecordingSession.IdOf(project), startMs, endMs,
+            (start, end) => new HighlightItem(Guid.NewGuid(), start, end, new Rect(fixedArea.X, fixedArea.Y, fixedArea.Width, fixedArea.Height), highlightShape, dimOutside, highlightStyle),
+            "add_highlight", "highlight", $"{shape.ToLowerInvariant()} at {fixedArea.X}, {fixedArea.Y}, {fixedArea.Width}x{fixedArea.Height}");
     }
+
+    #region A3: arrows and number badges
+
+    [McpServerTool(Name = "add_arrow"), Description("Draws an arrow that points at an area or, for a filmed shot list, at a step's element (followElement), in the frames shown from startMs to endMs. The tail sits at fromX/fromY (fractions of the frame) or beside the target. Saves the result as a new recording; the original stays unchanged (the user reviews it with request_review). With stepId it is saved with the shot list and follows the element after a reshoot.")]
+    public async Task<RecordingInfo> AddArrow(
+        [Description("Left edge of the target area, in pixels of the recording. Not needed with followElement.")] int? x = null,
+        [Description("Top edge of the target area, in pixels.")] int? y = null,
+        [Description("Width of the target area in pixels.")] int? width = null,
+        [Description("Height of the target area in pixels.")] int? height = null,
+        [Description("Where the arrow starts, as a fraction of the frame width (0 left, 1 right). Default: beside the target, toward the middle.")] double? fromX = null,
+        [Description("Where the arrow starts, as a fraction of the frame height (0 top, 1 bottom).")] double? fromY = null,
+        [Description("Recording id. Default: the newest recording, also one the user made in Glasstake Studio.")] string? recordingId = null,
+        [Description("Start, in milliseconds from the start.")] int startMs = 0,
+        [Description("End, in milliseconds from the start. Default: the end of the recording.")] int? endMs = null,
+        [Description("Color as #RRGGBB or a name. Default: the brand's, else red.")] string? color = null,
+        [Description("Line thickness in pixels, up to 100. Default: the brand's, else about 1/180 of the height.")] double? thickness = null,
+        [Description("Fade in over this many milliseconds (0 to 5000).")] int? fadeInMs = null,
+        [Description("Fade out over this many milliseconds (0 to 5000).")] int? fadeOutMs = null,
+        [Description("For a recording filmed from a shot list: anchor the arrow to this step instead of startMs/endMs.")] string? stepId = null,
+        [Description("With stepId: start this many milliseconds into the step.")] int stepOffsetMs = 0,
+        [Description("With stepId: show for this many milliseconds. Default: until the end of the step (or of endStepId).")] int? stepDurationMs = null,
+        [Description("With stepId: show until the end of this later step.")] string? endStepId = null,
+        [Description("With stepId: point at the step's element; after a reshoot the arrow follows it.")] bool followElement = false,
+        [Description("With followElement: pixels added around the element.")] int padding = 6)
+    {
+        if (thickness is <= 0 or > 100)
+            throw new McpException("thickness must be more than 0 and at most 100.");
+
+        if (fromX == null != (fromY == null))
+            throw new McpException("Give both fromX and fromY, or neither.");
+
+        var style = StyleOf(color: color, thickness: thickness, x: fromX, y: fromY, fadeInMs: fadeInMs, fadeOutMs: fadeOutMs);
+        return await AddMarkAsync(AnchorKind.Arrow, null, style, x, y, width, height, recordingId, startMs, endMs, stepId, stepOffsetMs, stepDurationMs, endStepId, followElement, padding);
+    }
+
+    [McpServerTool(Name = "add_badge"), Description("Puts a round number badge (1, 2 … or up to 3 characters) on the top left corner of an area or, for a filmed shot list, of a step's element (followElement), in the frames shown from startMs to endMs. Saves the result as a new recording; the original stays unchanged (the user reviews it with request_review). With stepId it is saved with the shot list and follows the element after a reshoot.")]
+    public async Task<RecordingInfo> AddBadge(
+        [Description("The label: a number or up to 3 characters.")] string text,
+        [Description("Left edge of the target area, in pixels of the recording. Not needed with followElement.")] int? x = null,
+        [Description("Top edge of the target area, in pixels.")] int? y = null,
+        [Description("Width of the target area in pixels.")] int? width = null,
+        [Description("Height of the target area in pixels.")] int? height = null,
+        [Description("Recording id. Default: the newest recording, also one the user made in Glasstake Studio.")] string? recordingId = null,
+        [Description("Start, in milliseconds from the start.")] int startMs = 0,
+        [Description("End, in milliseconds from the start. Default: the end of the recording.")] int? endMs = null,
+        [Description("Badge color as #RRGGBB or a name. Default: the brand's, else red. The label is white or black, whichever reads better.")] string? color = null,
+        [Description("Label size in pixels; the badge is about twice as wide. Default: the brand's caption size, else about 1/32 of the height.")] double? fontSize = null,
+        [Description("Fade in over this many milliseconds (0 to 5000).")] int? fadeInMs = null,
+        [Description("Fade out over this many milliseconds (0 to 5000).")] int? fadeOutMs = null,
+        [Description("For a recording filmed from a shot list: anchor the badge to this step instead of startMs/endMs.")] string? stepId = null,
+        [Description("With stepId: start this many milliseconds into the step.")] int stepOffsetMs = 0,
+        [Description("With stepId: show for this many milliseconds. Default: until the end of the step (or of endStepId).")] int? stepDurationMs = null,
+        [Description("With stepId: show until the end of this later step.")] string? endStepId = null,
+        [Description("With stepId: put the badge on the step's element; after a reshoot it follows it.")] bool followElement = false,
+        [Description("With followElement: pixels added around the element.")] int padding = 6)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Trim().Length > OverlayItems.MaxBadgeText)
+            throw new McpException($"text must be 1 to {OverlayItems.MaxBadgeText} characters, like 1 or 2a.");
+
+        var style = StyleOf(color: color, fontSize: fontSize, fadeInMs: fadeInMs, fadeOutMs: fadeOutMs);
+        return await AddMarkAsync(AnchorKind.Badge, text.Trim(), style, x, y, width, height, recordingId, startMs, endMs, stepId, stepOffsetMs, stepDurationMs, endStepId, followElement, padding);
+    }
+
+    private async Task<RecordingInfo> AddMarkAsync(AnchorKind kind, string? text, OverlayStyle? style, int? x, int? y, int? width, int? height, string? recordingId, int startMs, int? endMs,
+        string? stepId, int stepOffsetMs, int? stepDurationMs, string? endStepId, bool followElement, int padding)
+    {
+        var project = session.Get(recordingId);
+        var name = kind.ToString().ToLowerInvariant();
+        var tool = "add_" + name;
+
+        if (followElement && stepId == null)
+            throw new McpException("followElement needs stepId: the element is the one that step works on.");
+
+        if (stepId != null)
+        {
+            Box? area = followElement ? null : Area(project, x, y, width, height);
+            var anchored = new AnchoredEdit(AnchoredEdit.NewId(), kind, Anchor(stepId, stepOffsetMs, stepDurationMs, endStepId), text, Area: area, FollowElement: followElement,
+                Padding: Math.Clamp(padding, 0, 200), Style: style);
+
+            return await DrawAnchoredAsync(RecordingSession.IdOf(project), anchored, tool, name, kind == AnchorKind.Badge ? text : null);
+        }
+
+        var fixedArea = Area(project, x, y, width, height);
+        var rect = new Rect(fixedArea.X, fixedArea.Y, fixedArea.Width, fixedArea.Height);
+        return await DrawItemAsync(RecordingSession.IdOf(project), startMs, endMs,
+            (start, end) => kind == AnchorKind.Badge ? new BadgeItem(Guid.NewGuid(), start, end, rect, text!, style) : new ArrowItem(Guid.NewGuid(), start, end, rect, style),
+            tool, name, kind == AnchorKind.Badge ? text! : $"to {fixedArea.X}, {fixedArea.Y}, {fixedArea.Width}x{fixedArea.Height}");
+    }
+
+    /// <summary>
+    /// An overlay style from tool parameters; null when none is given. Bad values become an <see cref="McpException"/>.
+    /// </summary>
+    internal static OverlayStyle? StyleOf(string? font = null, double? fontSize = null, string? textColor = null, string? boxColor = null, string? backdrop = null, double? x = null, double? y = null,
+        string? color = null, double? thickness = null, double? dim = null, int? fadeInMs = null, int? fadeOutMs = null)
+    {
+        CaptionBackdrop? parsed = backdrop == null ? null : ParseEnum<CaptionBackdrop>(backdrop.Trim(), nameof(backdrop));
+
+        try
+        {
+            return new OverlayStyle(font, fontSize, textColor, boxColor, parsed, x, y, color, thickness, dim, fadeInMs, fadeOutMs).Validate();
+        }
+        catch (ArgumentException ex)
+        {
+            throw new McpException(ex.Message);
+        }
+    }
+
+    #endregion
 
     private static Box Area(Recording project, int? x, int? y, int? width, int? height)
     {
@@ -175,10 +299,10 @@ public sealed class EditTools(RecordingSession session)
     }
 
     /// <summary>
-    /// Places an anchored edit in the recording's take, draws it like a timed one and saves it with the shot list, so
-    /// every reshoot gets it.
+    /// Places an anchored edit in the recording's take, draws it like a timed one (with the brand's overlay style) and
+    /// saves it with the shot list, so every reshoot gets it.
     /// </summary>
-    private async Task<RecordingInfo> DrawAnchoredAsync(string? recordingId, AnchoredEdit anchored, Func<Rect, Action<DrawingContext, int, int>> draw, string tool, string kind, string? label)
+    private async Task<RecordingInfo> DrawAnchoredAsync(string? recordingId, AnchoredEdit anchored, string tool, string kind, string? label)
     {
         var project = session.Get(recordingId);
         var (original, take) = ShotTools.TakeOf(project);
@@ -192,11 +316,46 @@ public sealed class EditTools(RecordingSession session)
             ?? throw new McpException($"Step \"{anchored.At.StepId}\" was cut from '{project.Id}'. Anchor it on a version that still shows the step.");
 
         var area = placed.Area ?? Rect.Empty;
-        var result = await DrawAsync(project.Id, range.StartMs, range.EndMs, draw(area), tool, kind,
-            label ?? $"{anchored.Shape.ToString().ToLowerInvariant()} at {(int)area.X}, {(int)area.Y}, {(int)area.Width}x{(int)area.Height} on step {anchored.At.StepId}");
+        var what = anchored.Kind == AnchorKind.Highlight ? anchored.Shape.ToString().ToLowerInvariant() : "area";
+        var result = await DrawItemAsync(project.Id, range.StartMs, range.EndMs, (start, end) => new AnchoredOverlayItem(Guid.NewGuid(), start, end, anchored, placed.Area), tool, kind,
+            label ?? $"{what} at {(int)area.X}, {(int)area.Y}, {(int)area.Width}x{(int)area.Height} on step {anchored.At.StepId}");
 
         ShotTools.Remember(take, anchored);
         return result;
+    }
+
+    /// <summary>
+    /// Saves a copy of the recording with the overlay <paramref name="make"/> gives for the range (in its time), drawn
+    /// with the brand's overlay style. A fading overlay changes its opacity every few frames.
+    /// </summary>
+    private async Task<RecordingInfo> DrawItemAsync(string? recordingId, int startMs, int? endMs, Func<int, int, OverlayItem> make, string tool, string kind, string label)
+    {
+        var project = session.Get(recordingId);
+        var end = EndOf(project, startMs, endMs);
+        var item = make(startMs, end);
+        var brand = StyleLocation.OverlaysOf(project);
+
+        if (item.Fade(brand) is (<= 0, <= 0))
+            return await DrawAsync(project.Id, startMs, end, item.Drawing(project.Width, project.Height, brand), tool, kind, label);
+
+        var plan = EditDocument.Plan(Clips.FromFrames(project.Frames), new EditState([], [item]), project.Width, project.Height, brand);
+        var description = $"{char.ToUpperInvariant(kind[0])}{kind[1..]} \"{label}\" from {Clock(startMs)} to {Clock(end)}";
+        var edit = Record(tool, description, plan.Record.Sources) with { Marks = [new EditMark(kind, startMs, end, label)] };
+
+        try
+        {
+            var edited = await session.DeriveAsync(project, plan.Frames, edit, p =>
+            {
+                foreach (var (first, count, draw) in plan.Draws)
+                    Overlay.Apply(p.Frames.Skip(first).Take(count).Select(s => s.Path), draw);
+            });
+
+            return RecorderTools.Describe(edited, session);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new McpException(ex.Message, ex);
+        }
     }
 
     [McpServerTool(Name = "get_contact_sheet", ReadOnly = true), Description("Returns one PNG with evenly spaced frames of a recording in a grid, each labeled with its frame index and time, plus the same list as text. Use it to see a whole recording at once and to find the times for trim; zoom in with startMs/endMs or a single frame with get_preview.")]

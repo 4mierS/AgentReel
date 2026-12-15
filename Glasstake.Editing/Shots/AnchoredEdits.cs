@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
 using Glasstake.Direct;
+using Glasstake.Editing.Style;
 
 namespace Glasstake.Editing.Shots;
 
@@ -17,7 +18,11 @@ public enum AnchorKind
     Redaction,
     /// <summary>Zooms in on the step's element (or a fixed area) and holds until the anchor ends (A2). Painted at export,
     /// see <c>Glasstake.Editing.Zoom</c>; never burned into a version.</summary>
-    Zoom
+    Zoom,
+    /// <summary>An arrow that points at an area or a step's element (A3).</summary>
+    Arrow,
+    /// <summary>A round number badge on an area or a step's element (A3); its label is <see cref="AnchoredEdit.Text"/>.</summary>
+    Badge
 }
 
 /// <summary>
@@ -50,6 +55,9 @@ public sealed record StepAnchor(string StepId, int OffsetMs = 0, int? DurationMs
 /// <param name="FontSize">Caption size in pixels; default about 1/22 of the height.</param>
 /// <param name="ZoomLevel">Zoom: 2 shows half the frame's width; null fits the element (or area) with its padding.</param>
 /// <param name="EaseMs">Zoom: how long the zoom moves in and out; null for the default.</param>
+/// <param name="Style">Look of the overlay (font, colors, box or shadow, free position, dim strength, fades); empty
+/// values come from the brand, else Glasstake's defaults. <paramref name="FontSize"/> and <paramref name="Thickness"/>
+/// win over the style's. Null (older edits.json) draws as before.</param>
 public sealed record AnchoredEdit(
     string Id,
     AnchorKind Kind,
@@ -65,17 +73,31 @@ public sealed record AnchoredEdit(
     double? Thickness = null,
     double? FontSize = null,
     double? ZoomLevel = null,
-    int? EaseMs = null)
+    int? EaseMs = null,
+    OverlayStyle? Style = null)
 {
     public string Describe() => Kind switch
     {
         AnchorKind.Caption => $"Caption \"{Text}\" on {At}",
         AnchorKind.Cut => $"Cut of {At}",
         AnchorKind.Zoom => $"Zoom ({(ZoomLevel is { } level ? level.ToString("0.##", CultureInfo.InvariantCulture) + "x" : "fit")}) on {(FollowElement ? $"the element of \"{ElementStepId ?? At.StepId}\"" : Area is { } z ? $"{z.X}, {z.Y}, {z.Width}x{z.Height}" : "?")} on {At}",
+        AnchorKind.Badge => $"Badge \"{Text}\" on {Target()} on {At}",
+        AnchorKind.Arrow => $"Arrow to {Target()} on {At}",
         _ => $"{Kind} of {(FollowElement ? $"the element of \"{ElementStepId ?? At.StepId}\"" : Area is { } a ? $"{a.X}, {a.Y}, {a.Width}x{a.Height}" : "?")} on {At}"
     };
 
     public static string NewId() => Guid.NewGuid().ToString("N")[..8];
+
+    private string Target() => FollowElement ? $"the element of \"{ElementStepId ?? At.StepId}\"" : Area is { } a ? $"{a.X}, {a.Y}, {a.Width}x{a.Height}" : "?";
+
+    /// <summary>
+    /// The edit's own style with <see cref="FontSize"/> and <see cref="Thickness"/> on top; null when nothing is set.
+    /// </summary>
+    public OverlayStyle? OwnStyle()
+    {
+        var sizes = FontSize == null && Thickness == null ? null : new OverlayStyle(FontSize: FontSize, Thickness: Thickness);
+        return OverlayStyle.Merge(sizes, Style);
+    }
 }
 
 /// <summary>
@@ -198,7 +220,7 @@ public static class Anchors
 
             Rect? area = null;
 
-            if (edit.Kind is AnchorKind.Highlight or AnchorKind.Redaction or AnchorKind.Zoom)
+            if (edit.Kind is AnchorKind.Highlight or AnchorKind.Redaction or AnchorKind.Zoom or AnchorKind.Arrow or AnchorKind.Badge)
             {
                 if (edit.FollowElement)
                 {
@@ -305,11 +327,25 @@ public sealed record AnchoredOverlayItem(Guid Id, int SourceStartMs, int SourceE
         _ => Kind
     };
 
-    public override Action<DrawingContext, int, int> Drawing(int width, int height) => Edit.Kind switch
+    public override Action<DrawingContext, int, int> Drawing(int width, int height) => Drawing(width, height, null);
+
+    public override OverlayStyle? OwnStyle => Edit.Kind == AnchorKind.Redaction ? null : Edit.OwnStyle();
+
+    /// <summary>
+    /// The drawing with the brand's overlay style under the edit's own; without either it draws as before A3.
+    /// </summary>
+    public override Action<DrawingContext, int, int> Drawing(int width, int height, OverlayStyle? defaults)
     {
-        AnchorKind.Caption => Overlay.Caption(Edit.Text ?? "", Edit.Position, Edit.FontSize, CaptionItem.Foreground, CaptionItem.Background),
-        AnchorKind.Highlight => Overlay.Highlight(Area ?? Rect.Empty, Edit.Shape, HighlightItem.Color, Edit.Thickness ?? HighlightItem.Thickness(height), Edit.DimOutside),
-        AnchorKind.Redaction => Overlay.Box(Area ?? Rect.Empty, RedactionColor),
-        _ => (_, _, _) => { }
-    };
+        var style = OverlayStyle.Merge(OwnStyle, defaults) ?? OverlayStyle.Empty;
+
+        return Edit.Kind switch
+        {
+            AnchorKind.Caption => Overlay.Caption(Edit.Text ?? "", Edit.Position, style),
+            AnchorKind.Highlight => Overlay.Highlight(Area ?? Rect.Empty, Edit.Shape, style.ColorOrDefault, style.Thickness ?? HighlightItem.Thickness(height), Edit.DimOutside, style.Dim ?? OverlayStyle.DefaultDim),
+            AnchorKind.Redaction => Overlay.Box(Area ?? Rect.Empty, RedactionColor),
+            AnchorKind.Arrow => Overlay.Arrow(OverlayItems.Tail(style, width, height), Area ?? Rect.Empty, style.ColorOrDefault, style.Thickness ?? OverlayItems.ArrowThickness(height)),
+            AnchorKind.Badge => Overlay.Badge(Area ?? Rect.Empty, Edit.Text ?? "1", style.ColorOrDefault, style.FontSize, style.Font),
+            _ => (_, _, _) => { }
+        };
+    }
 }

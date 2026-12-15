@@ -267,6 +267,7 @@ public partial class EditorWindow : FluentWindow
         _draftAnchor = null;
         FillShotEdits();
         FillLook(project);
+        FillBrand(project);
         FillZoom(project);
         FillCursor(project);
 
@@ -973,6 +974,7 @@ public partial class EditorWindow : FluentWindow
 
         FillAnchor(selected);
         FillStep(selected == null ? PickedStep : null);
+        FillOverlayStyle(selected);
 
         if (selected is CaptionItem caption)
         {
@@ -1096,6 +1098,8 @@ public partial class EditorWindow : FluentWindow
         {
             CaptionItem caption => Text.Format(Strings.ChangeCaption, caption.Text.ReplaceLineEndings(" ")),
             RedactionItem => Strings.KindRedaction,
+            ArrowItem => Strings.KindArrow,
+            BadgeItem badge => Text.Format(Strings.KindBadge, badge.Text),
             _ => Strings.KindHighlight
         }, EditFormat.Clock(s.StartMs), EditFormat.Clock(s.EndMs)))
     ];

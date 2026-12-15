@@ -68,7 +68,12 @@ public class ReshootTests
             [
                 new AnchoredEdit("caption", AnchorKind.Caption, new StepAnchor("export"), "Click Export…"),
                 new AnchoredEdit("button", AnchorKind.Highlight, new StepAnchor("export"), FollowElement: true),
-                new AnchoredEdit("refresh", AnchorKind.Caption, new StepAnchor("refresh"), "Refresh first")
+                new AnchoredEdit("refresh", AnchorKind.Caption, new StepAnchor("refresh"), "Refresh first"),
+                //A3: overlay styles and the new kinds survive the re-shoot too.
+                new AnchoredEdit("styled", AnchorKind.Caption, new StepAnchor("format"), "Pick a format",
+                    Style: new Editing.Style.OverlayStyle(Font: "Georgia", BoxColor: "#CC3B82F6", Backdrop: Editing.Style.CaptionBackdrop.Box, X: 0.5, Y: 0.2, FadeInMs: 200)),
+                new AnchoredEdit("arrow", AnchorKind.Arrow, new StepAnchor("export"), FollowElement: true, Style: new Editing.Style.OverlayStyle(Color: "#14B8A6")),
+                new AnchoredEdit("badge", AnchorKind.Badge, new StepAnchor("export"), "1", FollowElement: true)
             ]);
 
             var result = await ShotFilm.ReshootAsync(capture, Invoice(true, withRefresh: false), edits, options, "Test");
@@ -91,6 +96,15 @@ public class ReshootTests
             Assert.Equal(exportV2.Element.Value.X - 6, (int)highlight.Area!.Value.X);
             Assert.Contains("follows the element, moved +", highlight.Note);
 
+            //The arrow and the badge follow the button like the highlight; the styled caption keeps its style.
+            var arrow = result.Edits.Placed.Single(s => s.Edit.Id == "arrow");
+            Assert.Equal(highlight.Area, arrow.Area);
+            Assert.Equal(highlight.Area, result.Edits.Placed.Single(s => s.Edit.Id == "badge").Area);
+            Assert.Equal("#14B8A6", arrow.Edit.Style?.Color);
+            var styled = result.Edits.Placed.Single(s => s.Edit.Id == "styled");
+            Assert.Equal("Georgia", styled.Edit.Style?.Font);
+            Assert.Equal((take.Find("format")!.StartMs, take.Find("format")!.EndMs), (styled.StartMs, styled.EndMs));
+
             var dropped = Assert.Single(result.Edits.Dropped);
             Assert.Equal("refresh", dropped.Edit.Id);
             Assert.Contains("not in the shot list anymore", dropped.Reason);
@@ -103,6 +117,8 @@ public class ReshootTests
             Assert.Equal("reshoot", edit.Tool);
             Assert.Contains(edit.Marks, mark => mark.Kind == "caption");
             Assert.Contains(edit.Marks, mark => mark.Kind == "highlight");
+            Assert.Contains(edit.Marks, mark => mark.Kind == "arrow");
+            Assert.Contains(edit.Marks, mark => mark.Kind == "badge");
         }
         finally
         {

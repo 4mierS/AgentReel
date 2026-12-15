@@ -28,6 +28,59 @@ public sealed class StyleTools(RecordingSession session)
         return Describe(location, location.Load(), frame, previewWidth, null);
     }
 
+    #region A3: brand
+
+    /// <summary>
+    /// Changes (or with <paramref name="remove"/> deletes) a brand: its look and its overlay defaults.
+    /// </summary>
+    private static IEnumerable<ContentBlock> EditBrand(StyleLocation location, string? frame, int previewWidth, string reference, bool remove, Func<VideoStyle, VideoStyle> look, OverlayStyle? overlays, bool lookGiven)
+    {
+        try
+        {
+            if (remove)
+            {
+                var removed = Brands.Delete(reference, location.Folder);
+                return Describe(location, location.Load(), frame, previewWidth, removed ? $"Brand \"{reference}\" removed." : $"There is no brand \"{reference}\".");
+            }
+
+            var brand = Brands.Load(reference, location.Folder) ?? new Brand(reference.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? null : reference);
+            brand = brand with
+            {
+                Look = lookGiven ? look(brand.Look ?? VideoStyle.Default).Validate() with { Brand = null } : brand.Look,
+                Overlays = OverlayStyle.Merge(overlays, brand.Overlays)
+            };
+
+            var path = Brands.Save(brand, reference, location.Folder);
+            var uses = string.Equals(reference, Brands.DefaultName, StringComparison.OrdinalIgnoreCase)
+                ? "It is the default brand: every video that names no other brand uses it."
+                : $"Videos use it with set_style brand=\"{reference}\".";
+
+            return Describe(location, location.Load(), frame, previewWidth, $"Brand saved ({path}). {uses} Its look fills the values a video does not set; its overlay style applies to new captions, highlights, arrows and badges and to every reshoot.");
+        }
+        catch (ArgumentException ex)
+        {
+            throw new McpException(ex.Message);
+        }
+    }
+
+    private static string BrandText(StyleLocation location)
+    {
+        var text = new StringBuilder();
+        var named = VideoStyle.BrandOf(location.Folder);
+        var brand = location.Brand();
+
+        if (brand == null)
+            text.Append(named != null && !named.Equals(Brands.NoneName, StringComparison.OrdinalIgnoreCase) ? $"\nBrand \"{named}\" is named but cannot be read." : "\nBrand: none.");
+        else
+            text.Append($"\nBrand \"{named ?? Brands.DefaultName}\"{(named == null ? " (the default brand)" : "")}:\n{brand.ToJson()}");
+
+        var all = Brands.List();
+        text.Append(all.Count == 0 ? $"\nNo user brands in {Brands.Folder}." : $"\nUser brands: {string.Join(", ", all)}.");
+        return text.ToString();
+    }
+
+    #endregion
+
     [McpServerTool(Name = "set_style"), Description("Sets the look of a video: the filmed window on a background with padding, rounded corners and a drop shadow, applied whenever it is exported (the takes stay unchanged). Values not given keep their current value (or the default look: indigo gradient, padding 48, corners 12, shadow 45). Saved with the shot list for filmed videos, so every re-shoot gets it. Returns a preview frame: show it to the user. remove=true exports the frames as filmed again.")]
     public IEnumerable<ContentBlock> SetStyle(
         [Description("Recording id. Default: the newest recording. Ignored with shotList.")] string? recordingId = null,
@@ -41,10 +94,31 @@ public sealed class StyleTools(RecordingSession session)
         [Description("Shadow softness in pixels, 0 to 200.")] int? shadowBlur = null,
         [Description("How far the shadow falls below the window, in pixels.")] int? shadowOffset = null,
         [Description("Widen the padding to a fixed shape: 16:9, 4:3, 1:1 …, or none to keep the window's shape.")] string? aspect = null,
-        [Description("Remove the look: exports show the frames as filmed.")] bool remove = false,
-        [Description("Width of the preview image in pixels, 160 to 1280.")] int previewWidth = 640)
+        [Description("Remove the look: exports show the frames as filmed. With editBrand: delete that brand.")] bool remove = false,
+        [Description("Width of the preview image in pixels, 160 to 1280.")] int previewWidth = 640,
+        [Description("The brand template this video uses: a user brand's name, a path to a brand .json relative to the video's style.json (e.g. ../brand.json in a docs repository), or none. The brand's look fills every value this video does not set itself, and its overlay style applies to captions, highlights, arrows and badges.")] string? brand = null,
+        [Description("Change this brand (name or path as for brand) instead of the video: the look values above and the overlay values below go into the brand. The brand named default applies to every video that names no other brand.")] string? editBrand = null,
+        [Description("With editBrand: caption font family, like Segoe UI.")] string? captionFont = null,
+        [Description("With editBrand: caption size in pixels of the recording.")] double? captionSize = null,
+        [Description("With editBrand: caption text color (#RRGGBB or a name).")] string? captionTextColor = null,
+        [Description("With editBrand: caption box color (#AARRGGBB for see-through).")] string? captionBoxColor = null,
+        [Description("With editBrand: what is behind caption text: box, shadow or none.")] string? captionBackdrop = null,
+        [Description("With editBrand: color of highlights, arrows and number badges.")] string? accentColor = null,
+        [Description("With editBrand: outline thickness of highlights and arrows in pixels.")] double? thickness = null,
+        [Description("With editBrand: how dark a highlight's dimmed outside gets, 0 to 1.")] double? dim = null,
+        [Description("With editBrand: fade-in time of overlays in milliseconds.")] int? fadeInMs = null,
+        [Description("With editBrand: fade-out time of overlays in milliseconds.")] int? fadeOutMs = null)
     {
         var (location, frame) = Target(recordingId, shotList);
+        var overlays = EditTools.StyleOf(font: captionFont, fontSize: captionSize, textColor: captionTextColor, boxColor: captionBoxColor, backdrop: captionBackdrop,
+            color: accentColor, thickness: thickness, dim: dim, fadeInMs: fadeInMs, fadeOutMs: fadeOutMs);
+        var lookGiven = background != null || backgroundTo != null || gradientAngle != null || padding != null || cornerRadius != null || shadow != null || shadowBlur != null || shadowOffset != null || aspect != null;
+
+        if (!string.IsNullOrWhiteSpace(editBrand))
+            return EditBrand(location, frame, previewWidth, editBrand.Trim(), remove, look => Change(look, background, backgroundTo, gradientAngle, padding, cornerRadius, shadow, shadowBlur, shadowOffset, aspect), overlays, lookGiven);
+
+        if (overlays != null)
+            throw new McpException("captionFont, captionSize, captionTextColor, captionBoxColor, captionBackdrop, accentColor, thickness, dim, fadeInMs and fadeOutMs change a brand: give editBrand (default for every video). A single overlay takes them on add_caption, add_highlight, add_arrow and add_badge.");
 
         if (remove)
         {
@@ -52,8 +126,46 @@ public sealed class StyleTools(RecordingSession session)
             return Describe(location, null, frame, previewWidth, removed ? "Look removed: exports show the frames as filmed." : "There was no look to remove.");
         }
 
-        var style = location.Load() ?? VideoStyle.Default;
+        if (brand != null)
+        {
+            var reference = IsNone(brand) ? Brands.NoneName : brand.Trim();
 
+            try
+            {
+                if (reference != Brands.NoneName && Brands.Load(reference, location.Folder) == null)
+                    throw new McpException($"There is no brand \"{brand}\" ({Brands.PathOf(reference, location.Folder)}). Make one with set_style editBrand=\"{brand}\" first.");
+
+                //With a look on, it starts over from the brand's look; else only the brand is kept (for the overlays).
+                location.UseBrand(reference);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new McpException(ex.Message);
+            }
+
+            if (!lookGiven)
+                return Describe(location, location.Load(), frame, previewWidth, $"The video uses brand \"{reference}\" now.");
+        }
+
+        var style = location.Load() ?? location.NewStyle();
+
+        style = Change(style, background, backgroundTo, gradientAngle, padding, cornerRadius, shadow, shadowBlur, shadowOffset, aspect);
+
+        try
+        {
+            style = style.Validate();
+            location.Save(style);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new McpException(ex.Message);
+        }
+
+        return Describe(location, location.Load(), frame, previewWidth, "Look saved; every export applies it (export with applyStyle=false for the frames as filmed).");
+    }
+
+    private static VideoStyle Change(VideoStyle style, string? background, string? backgroundTo, int? gradientAngle, int? padding, int? cornerRadius, int? shadow, int? shadowBlur, int? shadowOffset, string? aspect)
+    {
         if (background != null)
         {
             var named = VideoStyle.Backgrounds.FirstOrDefault(f => string.Equals(f.Id, background.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -76,17 +188,7 @@ public sealed class StyleTools(RecordingSession session)
             ShadowOffset = shadowOffset ?? style.ShadowOffset
         };
 
-        try
-        {
-            style = style.Validate();
-            location.Save(style);
-        }
-        catch (ArgumentException ex)
-        {
-            throw new McpException(ex.Message);
-        }
-
-        return Describe(location, style, frame, previewWidth, "Look saved; every export applies it (export with applyStyle=false for the frames as filmed).");
+        return style;
     }
 
     private (StyleLocation Location, string? Frame) Target(string? recordingId, string? shotList)
@@ -128,6 +230,7 @@ public sealed class StyleTools(RecordingSession session)
         text.Append(location.ShotList != null ? $"Look of shot list \"{location.ShotList}\"" : "Look of the recording");
         text.Append($" ({System.IO.Path.Combine(location.Folder, VideoStyle.FileName)}): ");
         text.Append(style == null ? "none, exports show the frames as filmed." : "\n" + style.ToJson());
+        text.Append(BrandText(location));
 
         var blocks = new List<ContentBlock> { new TextContentBlock { Text = text.ToString() } };
 
