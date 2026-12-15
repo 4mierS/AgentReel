@@ -21,10 +21,13 @@ namespace Glasstake.Editing.Style;
 /// <param name="Overlays">Defaults for captions, highlights, arrows and badges.</param>
 public sealed record Brand(string? Name = null, VideoStyle? Look = null, OverlayStyle? Overlays = null)
 {
+    /// <summary>
+    /// Nulls are written, as in style.json: a missing value of the look reads as its default (a flat background must
+    /// say "backgroundTo": null), and an overlay value that is null means "Glasstake's default".
+    /// </summary>
     public static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };

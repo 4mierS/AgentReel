@@ -263,7 +263,7 @@ public sealed class OverlayStyleTests : IDisposable
         var plain = new AnchoredOverlayItem(Guid.Empty, 0, 1, new AnchoredEdit("h", AnchorKind.Highlight, new StepAnchor("s")), area);
         var own = new AnchoredOverlayItem(Guid.Empty, 0, 1, new AnchoredEdit("h", AnchorKind.Highlight, new StepAnchor("s"), Style: new OverlayStyle(Color: "#0000FF")), area);
 
-        Assert.Equal(0xFF00FF00u, At(Render(plain.Drawing(Width, Height, brand)), 104, 80));
+        Assert.Equal(0xFF00FF00u, At(Render(plain.Drawing(Width, Height, brand)), 102, 80));
         Assert.Equal(0xFF0000FFu, At(Render(own.Drawing(Width, Height, brand)), 101, 80));
 
         //Redactions never take a style or a fade.
