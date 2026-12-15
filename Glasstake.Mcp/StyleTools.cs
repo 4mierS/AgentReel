@@ -74,6 +74,9 @@ public sealed class StyleTools(RecordingSession session)
         else
             text.Append($"\nBrand \"{named ?? Brands.DefaultName}\"{(named == null ? " (the default brand)" : "")}:\n{brand.ToJson()}");
 
+        //What new overlays look like when they set nothing themselves (brand values, else Glasstake's defaults).
+        text.Append("\nOverlay style in effect: ").Append((brand?.Overlays ?? OverlayStyle.Empty).DescribeEffective()).Append('.');
+
         var all = Brands.List();
         text.Append(all.Count == 0 ? $"\nNo user brands in {Brands.Folder}." : $"\nUser brands: {string.Join(", ", all)}.");
         return text.ToString();
