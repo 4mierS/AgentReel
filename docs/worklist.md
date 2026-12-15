@@ -136,3 +136,8 @@ Text guide in German with translated captions; one Glasstake link that always se
 `.github/workflows/styled-demo.yml` + `samples/styled-demo/`: WPF sample filmed with step captions (caption style),
 highlights, arrow, badges, a step-anchored zoom, own cursor, brand and youtube look; re-shot against `--v2` with
 13 of 13 edits carried over; artifact `styled-demo` (run 49492997888). Details in `docs/progress/DEMO1.md`.
+
+## FIX1 (done, PR #54): DEMO1 findings
+
+Styling files are read from the folder a take was filmed from (outside the store too); `get_style` without computed
+properties. Details in `docs/progress/FIX1.md`.
