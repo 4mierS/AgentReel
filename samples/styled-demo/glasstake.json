@@ -1,6 +1,7 @@
 {
   // The styled demo's registry (.github/workflows/styled-demo.yml). The workflow copies it next to the shot list
-  // folder (GLASSTAKE_SHOTLISTS/styled-demo), so the look, cursor and zooms that live with the shot list are found.
+  // folder in a "docs repository" (docs/videos/styled-demo, outside the shot list store); the look, cursor and zooms
+  // are read from that folder, the one the CLI was given.
   "version": 1,
   "videos": [
     {

@@ -18,6 +18,11 @@ name: Styled demo
 #                 summary.md (what carried over) and contact-sheet.png, and calls get_style/get_cursor/list_zooms
 #                 over MCP stdio (read only). summary.md also goes to the job summary.
 #
+# The shot list lives in a "docs repository" folder (styled-demo-output/docs-repo/docs/videos/styled-demo), as a
+# customer's would, not in the shot list store: GLASSTAKE_SHOTLISTS points at an empty folder. The take remembers the
+# folder it was filmed from, so the look, cursor, brand overlays and zooms are read from there (FIX1). Each version's
+# facts are checked for it ("Check the styling came from the docs folder").
+#
 # Everything lands in the artifact "styled-demo". Runs on demand, and on pull requests that change the demo itself
 # (a workflow file that is not on main yet cannot be dispatched; the pull request run registers it).
 
@@ -34,15 +39,16 @@ jobs:
     env:
       SAMPLE: ${{ github.workspace }}\samples\styled-demo
       OUT: ${{ github.workspace }}\styled-demo-output
-      SHOTLISTS: ${{ github.workspace }}\styled-demo-output\shotlists
-      SL: ${{ github.workspace }}\styled-demo-output\shotlists\styled-demo
+      # The docs repository: the registry (glasstake.json) and the shot list folder with its edits, look and cursor.
+      DOCS: ${{ github.workspace }}\styled-demo-output\docs-repo\docs\videos
+      SL: ${{ github.workspace }}\styled-demo-output\docs-repo\docs\videos\styled-demo
       APP: ${{ github.workspace }}\Glasstake.Direct.SampleApp\bin\Release\net9.0-windows10.0.19041.0\Glasstake.Direct.SampleApp.exe
       CLI: ${{ github.workspace }}\Glasstake.Cli\bin\Release\net9.0-windows10.0.19041.0\glasstake.exe
       MCP: ${{ github.workspace }}\Glasstake.Mcp\bin\Release\net9.0-windows10.0.19041.0\Glasstake.Mcp.exe
       REPORT: ${{ github.workspace }}\samples\styled-demo\DemoReport\bin\Release\net9.0-windows10.0.19041.0\styled-demo-report.exe
-      # Scratch data folders: the look, cursor and zooms are found with the shot list (GLASSTAKE_SHOTLISTS/<name>).
+      # Scratch data folders. The shot list store stays empty: nothing may be found there by the shot list's name.
       GLASSTAKE_RECORDINGS: ${{ github.workspace }}\styled-demo-output\recordings
-      GLASSTAKE_SHOTLISTS: ${{ github.workspace }}\styled-demo-output\shotlists
+      GLASSTAKE_SHOTLISTS: ${{ github.workspace }}\styled-demo-output\empty-shotlist-store
       GLASSTAKE_BRANDS: ${{ github.workspace }}\samples\styled-demo\brands
       STEP_DELAY: "1200"
     steps:
@@ -69,9 +75,10 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force $env:SL | Out-Null
+          New-Item -ItemType Directory -Force $env:GLASSTAKE_SHOTLISTS | Out-Null
           # Only the shot list: the plain take gets no edits, no look and no cursor.
           Copy-Item "$env:SAMPLE\shotlist.json" $env:SL
-          Copy-Item "$env:SAMPLE\glasstake.json" $env:SHOTLISTS
+          Copy-Item "$env:SAMPLE\glasstake.json" $env:DOCS
 
           & $env:CLI baseline $env:SL --app $env:APP
           if ($LASTEXITCODE -ne 0) { throw "baseline v1 failed ($LASTEXITCODE)" }
@@ -99,10 +106,14 @@ jobs:
           & $env:REPORT stills --label v1 --version $version --shot-list $env:SL --out $env:OUT --preset youtube --mp4 "$env:OUT\v1-styled.mp4" --reshoot-text "$env:OUT\reshoot-v1\reshoot.txt"
           if ($LASTEXITCODE -ne 0) { throw "stills v1 failed" }
 
+      - name: Check the styling came from the docs folder (v1)
+        shell: pwsh
+        run: ./samples/styled-demo/check-styling.ps1 -Label v1
+
       - name: Check against v2, re-shoot and approve
         shell: pwsh
         run: |
-          & $env:CLI check $env:SHOTLISTS --app $env:APP --args --v2 --out "$env:OUT\check-v2" --reshoot --preset youtube --step-delay $env:STEP_DELAY --app-version 2.0.0
+          & $env:CLI check $env:DOCS --app $env:APP --args --v2 --out "$env:OUT\check-v2" --reshoot --preset youtube --step-delay $env:STEP_DELAY --app-version 2.0.0
           $code = $LASTEXITCODE
           if ($code -ne 2) { throw "expected exit code 2 (a changed video waits for a person), got $code" }
 
@@ -119,13 +130,13 @@ jobs:
           Set-Content "$env:OUT\check-v2\styled-demo\reshoot-summary.txt" $video.reshoot.summary
 
           # The approval step without Studio: the CLI records who approved which version.
-          & $env:CLI approve styled-demo --registry $env:SHOTLISTS --by styled-demo-workflow --note "Styled demo: approved by the workflow after the re-shoot against v2."
+          & $env:CLI approve styled-demo --registry $env:DOCS --by styled-demo-workflow --note "Styled demo: approved by the workflow after the re-shoot against v2."
           if ($LASTEXITCODE -ne 0) {
             Write-Host "approve refused (see above); the privacy scan flagged something or could not run. Approving with --accept-privacy, as a person would after looking."
-            & $env:CLI approve styled-demo --registry $env:SHOTLISTS --by styled-demo-workflow --accept-privacy --note "Styled demo: approved by the workflow (privacy accepted: sample data only)."
+            & $env:CLI approve styled-demo --registry $env:DOCS --by styled-demo-workflow --accept-privacy --note "Styled demo: approved by the workflow (privacy accepted: sample data only)."
             if ($LASTEXITCODE -ne 0) { throw "approve failed" }
           }
-          & $env:CLI status $env:SHOTLISTS --check "$env:OUT\check-v2"
+          & $env:CLI status $env:DOCS --check "$env:OUT\check-v2"
           Write-Host "status exit code $LASTEXITCODE (0 = nothing waits for a person)"
 
           & $env:REPORT stills --label v2 --version $video.reshoot.folder --previous $env:V1_VERSION --shot-list $env:SL --out $env:OUT --preset youtube --mp4 "$env:OUT\v2-styled.mp4" --reshoot-text "$env:OUT\check-v2\styled-demo\reshoot-summary.txt"
@@ -133,12 +144,29 @@ jobs:
           "V2_VERSION=$($video.reshoot.folder)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           exit 0
 
+      - name: Check the styling came from the docs folder (v2)
+        shell: pwsh
+        run: ./samples/styled-demo/check-styling.ps1 -Label v2
+
       - name: MCP over stdio (get_style, get_cursor, list_zooms on v2)
         continue-on-error: true
         shell: pwsh
         run: |
           & $env:REPORT mcp --server $env:MCP --version $env:V2_VERSION --out $env:OUT
           if ($LASTEXITCODE -ne 0) { throw "an MCP call failed (see mcp/jsonrpc.log in the artifact)" }
+
+      - name: Check the MCP answers (no computed values, docs folder)
+        shell: pwsh
+        run: |
+          # FIX1: the answers name the docs folder's files and hold no computed values (fontOrDefault, WPF colors).
+          # Skipped with a warning when the MCP step above wrote nothing (its own failure is reported there).
+          if (-not (Test-Path "$env:OUT\mcp\get_style.txt")) { Write-Host "::warning::No MCP answers to check."; exit 0 }
+          foreach ($tool in 'get_style', 'get_cursor', 'list_zooms') {
+            $text = Get-Content "$env:OUT\mcp\$tool.txt" -Raw
+            if ($text -match 'OrDefault|colorContext') { throw "$tool answers with computed values: $($Matches[0])" }
+            if ($text.Replace('\\', '\') -notlike "*$env:SL*") { throw "$tool does not name the docs folder $env:SL" }
+          }
+          if ((Get-Content "$env:OUT\mcp\get_style.txt" -Raw) -notmatch 'Overlay style in effect: font ') { throw "get_style shows no effective overlay style" }
 
       - name: Summary
         if: always()
@@ -162,7 +190,7 @@ jobs:
           # cursor, brand, registry and approval state).
           foreach ($file in 'shotlist.json', 'edits.json', 'style.json', 'cursor.json') { if (Test-Path "$env:SL\$file") { Copy-Item "$env:SL\$file" "$art\files" } }
           Copy-Item "$env:SAMPLE\brands\glasstake-demo.json" "$art\files"
-          foreach ($file in 'glasstake.json', 'glasstake.state.json') { if (Test-Path "$env:SHOTLISTS\$file") { Copy-Item "$env:SHOTLISTS\$file" "$art\files" } }
+          foreach ($file in 'glasstake.json', 'glasstake.state.json') { if (Test-Path "$env:DOCS\$file") { Copy-Item "$env:DOCS\$file" "$art\files" } }
           Get-ChildItem -Recurse $art | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
 
       - name: Upload
