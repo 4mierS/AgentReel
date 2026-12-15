@@ -28,6 +28,15 @@ jobs:
       - name: Test MCP server
         run: dotnet test Glasstake.Mcp.Tests/Glasstake.Mcp.Tests.csproj -c Release --no-build --verbosity normal
 
+      # Screenshots of Studio's editor controls saved by the desktop tests (A3: overlay style and brand, EN and DE).
+      - name: Upload Studio screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-screenshots
+          path: Glasstake.Mcp.Tests/bin/Release/*/screenshots/
+          if-no-files-found: ignore
+
       - name: Test export
         run: dotnet test Glasstake.Export.Tests/Glasstake.Export.Tests.csproj -c Release --no-build --verbosity normal
 
