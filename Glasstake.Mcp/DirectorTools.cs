@@ -122,7 +122,7 @@ public sealed class DirectorTools(RecordingSession session, ILogger<DirectorTool
         if (overlays.Count == 0)
             throw new McpException("None of the captions can be placed: " + string.Join("; ", skipped));
 
-        var plan = EditDocument.Plan(Clips.FromFrames(project.Frames), new EditState([], [.. overlays]), project.Width, project.Height);
+        var plan = EditDocument.Plan(Clips.FromFrames(project.Frames), new EditState([], [.. overlays]), project.Width, project.Height, Glasstake.Editing.Style.StyleLocation.OverlaysOf(project));
         var record = plan.Record with { Tool = "add_step_captions" };
 
         Recording edited;
