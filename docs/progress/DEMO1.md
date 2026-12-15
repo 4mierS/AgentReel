@@ -41,11 +41,44 @@ No product code changed. New files only:
 
 ## Run
 
-(Filled in after the dispatch.)
+Run 49492997888 (https://github.com/4mierS/AgentReel/actions/runs/49492997888), triggered by draft PR #52
+(`pull_request`): **green**, every step passed. Artifact `styled-demo` (MP4s, stills, contact sheet, summary, JSON
+files). The dispatch API answered 404 because a workflow that is only on a branch is not registered, so the second
+(fix) push added a `pull_request` trigger limited to the demo's paths, as `action-demo.yml` has. From the log:
+
+- Plain v1 take: 13 frames, 8.2 s, 626x373 (`v1-plain.mp4`, no look).
+- Styled v1 (`glasstake reshoot`): "13 of 13 edits carried over, nothing changed in the app"; version 102 frames,
+  8.2 s; the export splits it into 151 frames (cursor and zoom stages), 862x484 (look with 16:9 padding; youtube
+  never scales up), `v1-styled.mp4` 0.74 MB.
+- v2 (`glasstake check --reshoot --app-version 2.0.0`): `changed` (customer renamed "Customer" → "Client", export moved
+  +510,0 px, 4 steps look different); re-shot "13 of 13 edits carried over, 2 steps to check"; version 101 frames,
+  8.1 s, export 150 frames, 862x484, `v2-styled.mp4` 0.66 MB. Privacy: no private data found.
+- Arrow, badge "1" and the zoom on Export followed the button (+510 px; zoom view x 0–417 in v1, 209–626 in v2).
+  Badges 2 and 3, the Save highlight and all captions landed on their steps. The customer captions and highlight are
+  marked "step changed in this build: check that it still fits" (the label next to the box was renamed).
+- `glasstake approve styled-demo` approved the version on the first try (no `--accept-privacy` needed); `glasstake
+  status` then exited 0.
+- MCP over stdio: `get_style`, `get_cursor` and `list_zooms` (preview in the zoom) on the v2 version all answered, each
+  with one image.
+- Look, brand and cursor in effect on both: brand `glasstake-demo` (gradient #0EA5E9 → #6366F1, padding 56, corners
+  14, 16:9) with the video's own shadow 60; overlays from the brand (Segoe UI 20, box #E61E1B4B, accent #F59E0B,
+  fades 250 ms); cursor scale 1.8, ripple #F59E0B, 2 clicks.
+
+Findings:
+- `get_style` prints the brand's overlay style with its computed properties (`fontOrDefault`, `textColorOrDefault` as
+  a WPF color object with `scA`, `scR` …): noise in the agent's answer. Product code, not fixed here.
+- The launch note "Started the app through RestrictedToken; … explorer runs at High integrity" shows on every run
+  (known from I5, harmless on CI).
+
+Not checked by me: the pixels. This session cannot download artifacts (the blob host is not allowed in its network),
+so nobody has looked at the MP4s, stills or contact sheet yet; the numbers above come from the job log and the job
+summary.
 
 ## Not verified
 
-- Nothing of this ran on Linux; only the build of the report tool.
+- Nothing of this ran on Linux; only the build of the report tool. The run above is the only execution.
+- Nobody has watched the videos (see above). Whether captions stay readable inside the zoom, and how the 862x484
+  size looks, needs a person.
 - Studio is not used: no review window, no Studio screenshot.
 
 ## Open questions for Amir
@@ -54,5 +87,7 @@ No product code changed. New files only:
    `GLASSTAKE_SHOTLISTS`) gets its edits.json for the re-shoot but not its look, cursor, brand overlays or zooms at
    export, because those are looked up by the shot list's name in the store. Should the CLI point the store at the
    folder it was given (or the take remember its shot list folder)?
-2. Should there be a headless "accept review" for a re-shot version (CLI), or is `glasstake approve` the only approval
+2. The look makes small videos: a 626x373 window becomes 862x484, and the youtube preset never scales up. Upscale to
+   1080p for YouTube (blurs text), or film a bigger window?
+3. Should there be a headless "accept review" for a re-shot version (CLI), or is `glasstake approve` the only approval
    CI needs?
