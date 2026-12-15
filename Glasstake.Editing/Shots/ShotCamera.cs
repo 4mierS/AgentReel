@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Automation;
 using Glasstake.Capture;
@@ -13,7 +14,8 @@ namespace Glasstake.Editing.Shots;
 /// <param name="PreferSecondaryMonitor">Moves the app to a monitor that is not the primary one before filming, when
 /// there is one. The primary monitor is where private windows (mail, chat) usually are.</param>
 /// <param name="CloseApp">Closes the app after filming when the shot list started it.</param>
-/// <param name="ShotListFolder">The shot list's folder, for the picture fallback (<see cref="ShotRunOptions.ShotListFolder"/>).</param>
+/// <param name="ShotListFolder">The shot list's folder, for the picture fallback (<see cref="ShotRunOptions.ShotListFolder"/>);
+/// the take remembers it (<see cref="ShotTake.ShotListFolder"/>, default: the folder the list was loaded from).</param>
 public sealed record FilmOptions(int Framerate = 15, int StepDelayMs = 700, bool PreferSecondaryMonitor = true, bool ShowCursor = false, bool CloseApp = true, int FindTimeoutMs = 5000, string? ShotListFolder = null);
 
 /// <summary>
@@ -147,7 +149,9 @@ public sealed class ShotCamera(ICaptureService capture, ShotList list, FilmOptio
         }
 
         //A take whose steps did not all play is kept, marked failed, so nothing downstream takes it for a good one.
-        Take = new ShotTake(list.Name, DateTime.Now, _region, steps, ShotTake.FailureOf(steps));
+        //The folder the shot list came from (FIX1): its look, cursor, brand and zooms are found there, also outside the store.
+        var folder = options.ShotListFolder ?? list.Folder;
+        Take = new ShotTake(list.Name, DateTime.Now, _region, steps, ShotTake.FailureOf(steps), folder == null ? null : Path.GetFullPath(folder));
         Take.Save(Recording.Folder);
     }
 

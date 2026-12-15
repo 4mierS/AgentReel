@@ -45,7 +45,7 @@ public static class ZoomPlan
     public static ZoomSource Locate(Recording recording, ShotListStore? store = null)
     {
         if (Takes.Of(recording) is { } found)
-            return new ZoomSource(found.Original, found.Take, (store ?? new ShotListStore()).FolderOf(found.Take.ShotList));
+            return new ZoomSource(found.Original, found.Take, found.Take.FolderIn(store));
 
         if (ReviewFiles.ReadEdit(recording.Folder)?.OriginalId is { Length: > 0 } originalId && Recording.Load(RecordingStore.FolderOf(originalId)) is { } original)
             return new ZoomSource(original, null, null);

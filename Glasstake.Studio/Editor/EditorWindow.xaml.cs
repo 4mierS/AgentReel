@@ -713,7 +713,7 @@ public partial class EditorWindow : FluentWindow
             return;
         }
 
-        var folder = new ShotListStore().FolderOf(_take.Take.ShotList);
+        var folder = _take.Take.FolderIn();
         var edits = ShotEdits.Load(folder).Edits;
 
         ShotEditsPanel.Visibility = Visibility.Visible;
@@ -1321,7 +1321,7 @@ public partial class EditorWindow : FluentWindow
             var anchored = take == null ? [] : EditDocument.AnchoredEdits(state, take);
 
             if (take != null)
-                ShotEdits.Remember(take.Take.ShotList, anchored);
+                ShotEdits.Remember(take.Take, anchored);
 
             _documents.Remove(_item.Id);
             Refresh(RecordingLibrary.IdOf(saved));
