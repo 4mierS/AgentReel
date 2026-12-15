@@ -267,6 +267,7 @@ public partial class EditorWindow : FluentWindow
         _draftAnchor = null;
         FillShotEdits();
         FillLook(project);
+        FillCursor(project);
 
         _frames = new FrameCache(48, Math.Min(DecodeLimit, Math.Max(1, project.Width)));
         StageCanvas.Width = Layer.Width = Math.Max(1, project.Width);
