@@ -66,7 +66,8 @@ public static class RecordingExport
         IFramePainter? painter = style == null ? null : new StyleRenderer(style);
 
         #region Zoom (A2)
-        //Before the look, so the framed window shows the zoomed picture; the frame size does not change.
+        //Before the look, so the framed window shows the zoomed picture; the frame size does not change. The zoom painter is
+        //timed (seeked to each frame's start), so the cursor stage below may split the frames further. Chain: cursor → zoom → look.
         if (zoom is { IsEmpty: false } && zoom.Width == width && zoom.Height == height)
         {
             var step = ZoomStage.StepFor(settings.Fps ?? (settings.Format == ExportFormat.Mp4 ? defaults.Mp4Framerate : 25));
@@ -74,6 +75,20 @@ public static class RecordingExport
             frames = split;
             painter = ((IFramePainter)zoomPainter).Then(painter);
         }
+        #endregion
+
+        #region Cursor (A4)
+
+        //The presentable cursor (cursor.json) paints on the frames as filmed, first in the chain: a zoom then magnifies it
+        //with the content, and the look puts it inside the window. Frames are split where it moves.
+        var cursorStep = settings.Format == ExportFormat.Mp4 ? 1000 / Math.Clamp(settings.Fps ?? defaults.Mp4Framerate, 1, 120) : settings.Fps is { } cursorFps ? 1000 / Math.Clamp(cursorFps, 1, 100) : 40;
+
+        if (Cursor.CursorStage.For(recording, frames, Math.Max(cursorStep, 10)) is { } cursor)
+        {
+            frames = cursor.Frames;
+            painter = cursor.Painter.Then(painter);
+        }
+
         #endregion
 
         return new ExportRequest(frames, width, height, settings.Format, outputPath)

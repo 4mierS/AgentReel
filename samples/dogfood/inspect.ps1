@@ -95,8 +95,30 @@ if ($Helper) {
   Stop-AppProcesses
 }
 
+# Starts KeePassXC with --pw-stdin (the password on its standard input) and waits up to 30 s for an unlocked main
+# window. Returns the process, its main window title and whether it unlocked.
+function Start-Unlocked {
+  $info = [Diagnostics.ProcessStartInfo]::new($env:APP_EXE, "--pw-stdin $env:APP_ARGS")
+  $info.UseShellExecute = $false
+  $info.RedirectStandardInput = $true
+  $info.WorkingDirectory = $env:DOGFOOD_APP_DIR
+  $app = [Diagnostics.Process]::Start($info)
+  $app.StandardInput.WriteLine($env:KPXC_PASSWORD)
+  $app.StandardInput.Close()
+  $open = $false
+  $title = ''
+  foreach ($i in 1..60) {
+    Start-Sleep -Milliseconds 500
+    $app.Refresh()
+    $title = $app.MainWindowTitle
+    if ($title -and $title -notlike '*Locked*') { $open = $true; break }
+  }
+  return $app, $title, $open
+}
+
 if ($Unlocked) {
   $process = [IO.Path]::GetFileNameWithoutExtension($env:APP_EXE)
+  $first = $true
   foreach ($path in $Unlocked.Split(';')) {
     # KeePassXC is single-instance: let the previous one be gone before the next start (Run 4: the second start on
     # 2.7.10 showed no window within 15 s).
@@ -105,20 +127,16 @@ if ($Unlocked) {
     if ($Reset) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Reset | Out-Null }
     $name = 'unlocked-' + ($(if ($path -eq '-') { 'start' } else { $path }) -replace '[^A-Za-z0-9]+', '-').Trim('-')
     Write-Host "################ inspect on the unlocked database: $(if ($path -eq '-') { '(no clicks)' } else { $path })"
-    $info = [Diagnostics.ProcessStartInfo]::new($env:APP_EXE, "--pw-stdin $env:APP_ARGS")
-    $info.UseShellExecute = $false
-    $info.RedirectStandardInput = $true
-    $info.WorkingDirectory = $env:DOGFOOD_APP_DIR
-    $app = [Diagnostics.Process]::Start($info)
-    $app.StandardInput.WriteLine($env:KPXC_PASSWORD)
-    $app.StandardInput.Close()
-    $open = $false
-    foreach ($i in 1..60) {
-      Start-Sleep -Milliseconds 500
-      $app.Refresh()
-      $title = $app.MainWindowTitle
-      if ($title -and $title -notlike '*Locked*') { $open = $true; break }
+    $app, $title, $open = Start-Unlocked
+    # The first --pw-stdin start after the update can show no window at all (D6 F65, 2.7.10: title "" after 30 s, the
+    # next start unlocked at once): retry that one start once (P31).
+    if ($first -and -not $title) {
+      Write-Host "KeePassXC pid $($app.Id) showed no window within 30 s; starting it once more."
+      Stop-AppProcesses
+      Start-Sleep -Seconds 1
+      $app, $title, $open = Start-Unlocked
     }
+    $first = $false
     Write-Host "KeePassXC pid $($app.Id), title `"$title`", unlocked: $open"
     if (-not $open) { Write-Host "::warning::KeePassXC did not unlock with --pw-stdin (title `"$title`"); the dump shows what is there." }
     $click = if ($path -eq '-') { @() } else { @('--click', $path) }

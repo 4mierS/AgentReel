@@ -88,21 +88,34 @@ public static class ZoomRenderer
 }
 
 /// <summary>
-/// The zoom stage of an export: paints each frame with its own view (see <see cref="ZoomTrack.Split"/>). The output
-/// keeps the frame's size. Frames must be painted in order, once each, as <see cref="Exporter"/> does; the painter
-/// counts them.
+/// The zoom stage of an export: paints each frame with its own view, keeping the frame's size. With a track it is an
+/// <see cref="ITimedPainter"/>: the exporter seeks it to each frame's start time, so other stages that split frames too
+/// (A4's cursor) can come before or after it. Without a seek (or a track) the views are used in order, one per Paint.
 /// </summary>
-public sealed class ZoomPainter(IReadOnlyList<ZoomRect?> views) : IFramePainter
+public sealed class ZoomPainter(IReadOnlyList<ZoomRect?> views, ZoomTrack? track = null) : IFramePainter, ITimedPainter
 {
     private int _next;
+    private bool _seeked;
+    private ZoomRect? _view;
 
     public IReadOnlyList<ZoomRect?> Views { get; } = views;
 
+    public ZoomTrack? Track { get; } = track;
+
     public (int Width, int Height) OutputSize(int width, int height) => (width, height);
+
+    public void Seek(int timeMs)
+    {
+        if (Track == null)
+            return;
+
+        _seeked = true;
+        _view = Track.ViewAt(timeMs);
+    }
 
     public void Paint(uint[] source, int width, int height, uint[] target)
     {
-        var view = Views.Count == 0 ? null : Views[_next % Views.Count];
+        var view = _seeked ? _view : Views.Count == 0 ? null : Views[_next % Views.Count];
         _next++;
         ZoomRenderer.Render(source, width, height, view, target);
     }

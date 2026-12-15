@@ -25,7 +25,7 @@ public static class ZoomStage
     {
         var split = track.Split(frames.Select(s => s.DelayMs).ToList(), stepMs);
         var result = split.Select(s => frames[s.Index] with { DelayMs = s.DelayMs }).ToList();
-        return (result, new ZoomPainter(split.Select(s => s.View).ToList()));
+        return (result, new ZoomPainter(split.Select(s => s.View).ToList(), track));
     }
 
     /// <summary>

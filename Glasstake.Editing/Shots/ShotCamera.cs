@@ -40,6 +40,9 @@ public sealed class ShotCamera(ICaptureService capture, ShotList list, FilmOptio
     private readonly Dictionary<string, Box> _dialogs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, StepResult> _results = new(StringComparer.Ordinal);
 
+    //A4: when each step started in run time (the player's clock), to place its click on the camera's clock.
+    private readonly Dictionary<string, long> _runStarts = new(StringComparer.Ordinal);
+
     //Where the app's windows were when the last step started: a step may close the dialog it works in (Save) before
     //its element can be placed.
     private Dictionary<string, System.Windows.Rect> _windowsAtStart = [];
@@ -96,6 +99,7 @@ public sealed class ShotCamera(ICaptureService capture, ShotList list, FilmOptio
             await StopAsync();
 
         _times[step.Id] = (Now(), -1, null);
+        _runStarts[step.Id] = elapsedMs;
 
         if (step.Action != ShotAction.Launch && Recording == null)
         {
@@ -138,7 +142,8 @@ public sealed class ShotCamera(ICaptureService capture, ShotList list, FilmOptio
             var from = Math.Clamp((int)(start - offset), 0, duration);
             var to = Math.Clamp((int)((end < 0 ? start : end) - offset), from, duration);
 
-            steps.Add(new TakeStep(step.Id, step.Action, result.Status, from, to, element, result.Drift, step.Caption, result.Error, _dialogs.TryGetValue(step.Id, out var dialog) ? dialog : null));
+            steps.Add(new TakeStep(step.Id, step.Action, result.Status, from, to, element, result.Drift, step.Caption, result.Error, _dialogs.TryGetValue(step.Id, out var dialog) ? dialog : null,
+                ClickOf(step, result, start, element, offset, duration)));
         }
 
         //A take whose steps did not all play is kept, marked failed, so nothing downstream takes it for a good one.
@@ -147,6 +152,19 @@ public sealed class ShotCamera(ICaptureService capture, ShotList list, FilmOptio
     }
 
     private long Now() => _stoppedAt >= 0 ? _stoppedAt : _watch.ElapsedMilliseconds;
+
+    /// <summary>
+    /// Where and when a played click step clicked, in recording pixels and time (A4): the element's centre, at the
+    /// moment the player's click returned (moved from the player's clock to the camera's by the step's start).
+    /// </summary>
+    private TakeClick? ClickOf(ShotStep step, StepResult result, long start, Box? element, int offset, int duration)
+    {
+        if (result.Status != StepStatus.Done || result.ActedMs is not { } acted || element is not { } box || !_runStarts.TryGetValue(step.Id, out var runStart))
+            return null;
+
+        var at = start + Math.Max(0, acted - runStart) - offset;
+        return new TakeClick(box.CenterX, box.CenterY, (int)Math.Clamp(at, 0, duration));
+    }
 
     private async Task StopAsync()
     {
