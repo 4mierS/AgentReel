@@ -167,18 +167,23 @@ public partial class EditorWindow
     }
 
     /// <summary>
-    /// Buttons that add an arrow or a number badge: on the picked step's element (step panel) or in the middle of the
-    /// picture for the selection.
+    /// The step panel's buttons that add an arrow or a number badge on the picked step's element.
     /// </summary>
     private void MarkButtons_Loaded(object sender, RoutedEventArgs e)
     {
         if (sender is not Panel { Children.Count: 0 } panel)
             return;
 
-        var element = panel == StepMarkButtons;
-        panel.Children.Add(MarkButton(SymbolRegular.ArrowUpLeft20, Strings.OverlayAddArrow, Strings.OverlayAddArrowTip, new Thickness(0, 8, 4, 0), () => AddMark(badge: false, element)));
-        panel.Children.Add(MarkButton(SymbolRegular.NumberCircle120, Strings.OverlayAddBadge, Strings.OverlayAddBadgeTip, new Thickness(4, 8, 0, 0), () => AddMark(badge: true, element)));
+        panel.Children.Add(MarkButton(SymbolRegular.ArrowUpLeft20, Strings.OverlayAddArrow, Strings.OverlayAddArrowTip, new Thickness(0, 8, 4, 0), () => AddMark(badge: false, element: true)));
+        panel.Children.Add(MarkButton(SymbolRegular.NumberCircle120, Strings.OverlayAddBadge, Strings.OverlayAddBadgeTip, new Thickness(4, 8, 0, 0), () => AddMark(badge: true, element: true)));
     }
+
+    /// <summary>
+    /// Toolbar: on the picked step's element when it has one, else in the middle of the picture.
+    /// </summary>
+    private void Arrow_Click(object sender, RoutedEventArgs e) => AddMark(badge: false, element: PickedStep?.Step.Element is { IsEmpty: false });
+
+    private void Badge_Click(object sender, RoutedEventArgs e) => AddMark(badge: true, element: PickedStep?.Step.Element is { IsEmpty: false });
 
     private static Wpf.Ui.Controls.Button MarkButton(SymbolRegular symbol, string text, string tip, Thickness margin, Action click)
     {

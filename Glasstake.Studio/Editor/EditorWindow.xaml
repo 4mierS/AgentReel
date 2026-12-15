@@ -296,6 +296,19 @@
                                 <Border Style="{StaticResource Keycap}" Margin="8,0,0,0"><TextBlock Text="R" VerticalAlignment="Center"/></Border>
                             </StackPanel>
                         </ui:Button>
+                        <!--A3: arrow and number badge (on the picked step's element, else in the middle).-->
+                        <ui:Button x:Name="ArrowButton" Height="34" Margin="4,0,0,0" Appearance="Transparent" Click="Arrow_Click" ToolTip="{x:Static l:Strings.OverlayAddArrowTip}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="ArrowUpLeft20" FontSize="16" Margin="0,0,6,0"/>
+                                <TextBlock Text="{x:Static l:Strings.OverlayAddArrow}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ui:Button>
+                        <ui:Button x:Name="BadgeButton" Height="34" Margin="4,0,0,0" Appearance="Transparent" Click="Badge_Click" ToolTip="{x:Static l:Strings.OverlayAddBadgeTip}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="NumberCircle120" FontSize="16" Margin="0,0,6,0"/>
+                                <TextBlock Text="{x:Static l:Strings.OverlayAddBadge}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ui:Button>
                     </StackPanel>
                 </Grid>
 
@@ -312,7 +325,7 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,14,0" Margin="0,0,0,14">
+                <ScrollViewer x:Name="InspectorScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,14,0" Margin="0,0,0,14">
                     <StackPanel x:Name="Inspector" Visibility="Collapsed">
 
                         <!--Caption-->
@@ -455,7 +468,6 @@
                                     </StackPanel>
                                 </ui:Button>
                             </UniformGrid>
-                            <UniformGrid x:Name="SelectionMarkButtons" Columns="2" Loaded="MarkButtons_Loaded"/>
                         </StackPanel>
 
                         <!--Shorten: the optimize tool by hand.-->
@@ -480,6 +492,9 @@
                                 </StackPanel>
                             </ui:Button>
                         </StackPanel>
+
+                        <!--Brand (A3): filled in EditorWindow.Overlay.cs.-->
+                        <StackPanel x:Name="BrandPanel" Style="{StaticResource Panel}" Loaded="BrandPanel_Loaded"/>
 
                         <!--Look (A1): background, padding, corners, shadow; kept in style.json, painted on export.-->
                         <StackPanel x:Name="LookPanel" Style="{StaticResource Panel}">
@@ -521,9 +536,6 @@
                             </StackPanel>
                             <TextBlock x:Name="LookWhereText" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,10,0,0"/>
                         </StackPanel>
-
-                        <!--Brand (A3): filled in EditorWindow.Overlay.cs.-->
-                        <StackPanel x:Name="BrandPanel" Style="{StaticResource Panel}" Loaded="BrandPanel_Loaded"/>
 
                         <!--Changes-->
                         <StackPanel Style="{StaticResource Panel}">
