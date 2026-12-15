@@ -997,4 +997,104 @@
     <value>Glasstake.Mcp.exe was not found next to Studio ({0}). Reinstall Glasstake.</value>
     <comment>{0}: expected path</comment>
   </data>
+  <!--Zoom (A2)-->
+  <data name="ZoomSection" xml:space="preserve">
+    <value>ZOOM</value>
+  </data>
+  <data name="ZoomHintSteps" xml:space="preserve">
+    <value>Zoom in on the element of a step and hold until a later step. Saved with the shot list, so every re-shoot zooms on the element, even when it moved.</value>
+  </data>
+  <data name="ZoomHintManual" xml:space="preserve">
+    <value>Zoom in on an area of the recording, for the selection on the timeline (or 3 seconds from the playhead).</value>
+  </data>
+  <data name="ZoomBaked" xml:space="preserve">
+    <value>This version has its zooms painted in (a zoom proposal waiting for your review), so the export does not zoom it again.</value>
+  </data>
+  <data name="ZoomFromStep" xml:space="preserve">
+    <value>Zoom in at step</value>
+  </data>
+  <data name="ZoomUntilStep" xml:space="preserve">
+    <value>Hold until the end of step</value>
+  </data>
+  <data name="ZoomArea" xml:space="preserve">
+    <value>Area in pixels</value>
+  </data>
+  <data name="ZoomAreaWidth" xml:space="preserve">
+    <value>W</value>
+    <comment>Placeholder: width</comment>
+  </data>
+  <data name="ZoomAreaHeight" xml:space="preserve">
+    <value>H</value>
+    <comment>Placeholder: height</comment>
+  </data>
+  <data name="ZoomAreaHintSteps" xml:space="preserve">
+    <value>Leave empty to zoom on the step's element.</value>
+  </data>
+  <data name="ZoomAreaHintManual" xml:space="preserve">
+    <value>Left, top, width and height in pixels of the recording.</value>
+  </data>
+  <data name="ZoomLevel" xml:space="preserve">
+    <value>Zoom</value>
+  </data>
+  <data name="ZoomLevelFit" xml:space="preserve">
+    <value>Fit</value>
+    <comment>Zoom level that fits the element</comment>
+  </data>
+  <data name="ZoomLevelValue" xml:space="preserve">
+    <value>{0}×</value>
+    <comment>{0}: zoom level, like 2 or 1.5</comment>
+  </data>
+  <data name="ZoomPadding" xml:space="preserve">
+    <value>Space around</value>
+  </data>
+  <data name="ZoomEase" xml:space="preserve">
+    <value>Transition</value>
+  </data>
+  <data name="ZoomPixels" xml:space="preserve">
+    <value>{0} px</value>
+    <comment>{0}: pixels</comment>
+  </data>
+  <data name="ZoomMs" xml:space="preserve">
+    <value>{0} ms</value>
+    <comment>{0}: milliseconds</comment>
+  </data>
+  <data name="ZoomAdd" xml:space="preserve">
+    <value>Add zoom</value>
+  </data>
+  <data name="ZoomNone" xml:space="preserve">
+    <value>No zooms yet.</value>
+  </data>
+  <data name="ZoomSavedShotList" xml:space="preserve">
+    <value>Saved with the shot list “{0}” (edits.json): every re-shoot gets it.</value>
+    <comment>{0}: shot list name</comment>
+  </data>
+  <data name="ZoomSavedRecording" xml:space="preserve">
+    <value>Saved with the original recording (zooms.json): every version of it gets it.</value>
+  </data>
+  <data name="ZoomNoTarget" xml:space="preserve">
+    <value>Nothing to zoom on</value>
+  </data>
+  <data name="ZoomNoElement" xml:space="preserve">
+    <value>Step “{0}” has no element. Enter an area.</value>
+    <comment>{0}: step id</comment>
+  </data>
+  <data name="ZoomNoArea" xml:space="preserve">
+    <value>Enter the area: left, top, width and height.</value>
+  </data>
+  <data name="ZoomAdded" xml:space="preserve">
+    <value>Zoom added</value>
+  </data>
+  <data name="ZoomAddedDetail" xml:space="preserve">
+    <value>Every export shows it; you see it in the preview above.</value>
+  </data>
+  <data name="ZoomSaveFailed" xml:space="preserve">
+    <value>The zoom was not saved</value>
+  </data>
+  <data name="ZoomRemoveTip" xml:space="preserve">
+    <value>Remove this zoom</value>
+  </data>
+  <data name="ZoomNotPlaying" xml:space="preserve">
+    <value>Not in this version: {0}</value>
+    <comment>{0}: reason (English)</comment>
+  </data>
 </root>
