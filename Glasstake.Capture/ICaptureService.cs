@@ -17,7 +17,10 @@ public sealed record CaptureTarget(CaptureTargetKind Kind, IntPtr Handle, string
 
 /// <param name="Framerate">Maximum frames per second. Unchanged content produces no new frames, it extends the previous frame's delay instead.</param>
 /// <param name="Region">Optional crop inside the target, in pixels relative to the target's top left corner.</param>
-public sealed record CaptureOptions(CaptureTarget Target, int Framerate = 15, bool ShowCursor = true, Int32Rect? Region = null);
+/// <param name="RecordCursor">Also saves where the cursor was and when the left button went down (cursor-track.json,
+/// <see cref="CursorTrack"/>), so the export can draw a presentable cursor (A4). Off by default. Usually combined with
+/// <paramref name="ShowCursor"/> off, so the frames do not show the system cursor as well.</param>
+public sealed record CaptureOptions(CaptureTarget Target, int Framerate = 15, bool ShowCursor = true, Int32Rect? Region = null, bool RecordCursor = false);
 
 /// <param name="Frames">Frames in order, with their PNG path and delay in milliseconds.</param>
 /// <param name="FirstFrameMs">When the first frame arrived, in milliseconds after <see cref="ICaptureService.StartAsync"/>

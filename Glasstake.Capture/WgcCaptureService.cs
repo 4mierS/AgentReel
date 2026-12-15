@@ -45,6 +45,7 @@ public sealed class WgcCaptureService : ICaptureService
     private SoftwareBitmap? _pending;
     private bool _stopping;
     private Exception? _error;
+    private CursorRecorder? _cursor;
 
     public bool IsRecording => _session != null;
 
@@ -117,6 +118,10 @@ public sealed class WgcCaptureService : ICaptureService
         _timer = new PeriodicTimer(_interval);
         _ticker = Task.Run(TickAsync);
 
+        //A4: the cursor's own clock is the capture's, so its times line up with the frames.
+        if (options.RecordCursor)
+            _cursor = CursorRecorder.Start(_clock, options.Target.Bounds.X + _crop.X, options.Target.Bounds.Y + _crop.Y);
+
         return Task.CompletedTask;
     }
 
@@ -151,6 +156,21 @@ public sealed class WgcCaptureService : ICaptureService
 
         _timer!.Dispose();
         await _ticker!;
+
+        if (_cursor != null)
+        {
+            var track = await _cursor.StopAsync();
+            _cursor = null;
+
+            try
+            {
+                track.Shift(-(int)Math.Round(_firstCommit.TotalMilliseconds)).Save(_folder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                //The cursor is an extra: the frames are what counts.
+            }
+        }
 
         _pool!.FrameArrived -= OnFrameArrived;
         _session!.Dispose();
