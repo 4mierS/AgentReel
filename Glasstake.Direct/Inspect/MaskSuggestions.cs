@@ -247,20 +247,25 @@ public static partial class MaskSuggestions
                 optional[element] = ("dependent", $"its text may follow the value next to it (\"{OneLine(next.Name ?? next.ControlType)}\"): mask it with that value if it changed too");
         }
 
-        //Third pass: generated values (P28). A field inside an element already suggested (KeePassXC's line edit inside
-        //its password widget, same bounds) is covered by the outer one.
+        //Third pass: generated values (P28). Never an element that holds the entropy reading or another suggestion (a
+        //page or panel named for the generator, KeePassXC's pagePasswordGenerator, dogfood F62, P29); of the matches
+        //nested in each other the innermost named one wins (the Group "Generated password" over the nameless line
+        //edit inside it with the same bounds), else the innermost.
+        var candidates = all.Where(w => !found.ContainsKey(w) && !optional.ContainsKey(w))
+            .Select(s => (Element: s, Why: Generated(s, all, found)))
+            .Where(w => w.Why != null)
+            .Where(w => !found.Keys.Concat(optional.Keys).Any(a => Holds(w.Element, a)))
+            .ToList();
+
         var generated = new List<ElementInfo>();
 
-        foreach (var element in all)
+        foreach (var (element, why) in candidates.OrderByDescending(o => !string.IsNullOrWhiteSpace(o.Element.Name)).ThenByDescending(o => o.Element.Path.Count))
         {
-            if (found.ContainsKey(element) || optional.ContainsKey(element) || generated.Any(a => Inside(element, a)))
+            if (generated.Any(a => Holds(a, element) || Holds(element, a)))
                 continue;
 
-            if (Generated(element, all, found) is { } why)
-            {
-                generated.Add(element);
-                optional[element] = ("generated", why);
-            }
+            generated.Add(element);
+            optional[element] = ("generated", why!);
         }
 
         var list = new List<MaskSuggestion>();
@@ -329,12 +334,18 @@ public static partial class MaskSuggestions
         if (inner.WindowTitle != outer.WindowTitle)
             return false;
 
-        if (outer.AutomationId != null && inner.Path.Any(a => a.StartsWith($"{outer.ControlType}#{outer.AutomationId}", StringComparison.Ordinal)))
+        if (outer.AutomationId != null && inner.Path.Any(a => a.StartsWith($"{outer.ControlType}#{outer.AutomationId}:", StringComparison.Ordinal)))
             return true;
 
         Box o = outer.Bounds, i = inner.Bounds;
         return o.Width > 0 && o.Height > 0 && i.X >= o.X && i.Y >= o.Y && i.X + i.Width <= o.X + o.Width && i.Y + i.Height <= o.Y + o.Height;
     }
+
+    /// <summary>
+    /// True when <paramref name="outer"/> holds <paramref name="inner"/> (<see cref="Inside"/>), another element. Two
+    /// elements with the same bounds hold each other.
+    /// </summary>
+    private static bool Holds(ElementInfo outer, ElementInfo inner) => !ReferenceEquals(outer, inner) && Inside(inner, outer);
 
     /// <summary>
     /// Vertical pixels between two boxes; 0 when they share a row.
