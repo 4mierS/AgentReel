@@ -1,6 +1,7 @@
 using System.IO;
 using Glasstake.Core;
 using Glasstake.Editing.Style;
+using Glasstake.Editing.Zoom;
 using Glasstake.Export;
 
 namespace Glasstake.Editing;
@@ -46,7 +47,14 @@ public static class RecordingExport
     /// (<paramref name="style"/>, null for the frames as filmed). The look is painted at the recording's size first, then
     /// the result is scaled down to fit the settings, so padding and corners keep their proportions in every preset.
     /// </summary>
-    public static ExportRequest RequestFor(Recording recording, ExportSettings settings, VideoStyle? style, string outputPath)
+    public static ExportRequest RequestFor(Recording recording, ExportSettings settings, VideoStyle? style, string outputPath) =>
+        RequestFor(recording, settings, style, ZoomPlan.For(recording), outputPath);
+
+    /// <summary>
+    /// The request with an explicit zoom track (null: no zoom). Stages in order: zoom (crop and scale, same size; frames
+    /// are split while a zoom moves), look, size of the settings.
+    /// </summary>
+    public static ExportRequest RequestFor(Recording recording, ExportSettings settings, VideoStyle? style, ZoomTrack? zoom, string outputPath)
     {
         var defaults = AppSettings.Current;
         var (width, height) = recording.Width > 0 && recording.Height > 0 ? (recording.Width, recording.Height) : SizeOf(recording.Frames[0].Path);
@@ -56,6 +64,32 @@ public static class RecordingExport
             frames = FrameRates.Limit(frames, Math.Clamp(fps, 1, 100));
 
         IFramePainter? painter = style == null ? null : new StyleRenderer(style);
+
+        #region Zoom (A2)
+        //Before the look, so the framed window shows the zoomed picture; the frame size does not change. The zoom painter is
+        //timed (seeked to each frame's start), so the cursor stage below may split the frames further. Chain: cursor → zoom → look.
+        if (zoom is { IsEmpty: false } && zoom.Width == width && zoom.Height == height)
+        {
+            var step = ZoomStage.StepFor(settings.Fps ?? (settings.Format == ExportFormat.Mp4 ? defaults.Mp4Framerate : 25));
+            var (split, zoomPainter) = ZoomStage.Apply(frames, zoom, step);
+            frames = split;
+            painter = ((IFramePainter)zoomPainter).Then(painter);
+        }
+        #endregion
+
+        #region Cursor (A4)
+
+        //The presentable cursor (cursor.json) paints on the frames as filmed, first in the chain: a zoom then magnifies it
+        //with the content, and the look puts it inside the window. Frames are split where it moves.
+        var cursorStep = settings.Format == ExportFormat.Mp4 ? 1000 / Math.Clamp(settings.Fps ?? defaults.Mp4Framerate, 1, 120) : settings.Fps is { } cursorFps ? 1000 / Math.Clamp(cursorFps, 1, 100) : 40;
+
+        if (Cursor.CursorStage.For(recording, frames, Math.Max(cursorStep, 10)) is { } cursor)
+        {
+            frames = cursor.Frames;
+            painter = cursor.Painter.Then(painter);
+        }
+
+        #endregion
 
         return new ExportRequest(frames, width, height, settings.Format, outputPath)
         {

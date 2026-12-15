@@ -149,6 +149,65 @@ public static class PopupItems
         }
     }
 
+    /// <summary>
+    /// The stray copies among <paramref name="items"/> as <c>glasstake inspect</c> drops them (docs/dogfood.md F61,
+    /// P30): <paramref name="popups"/> are the popup windows Win32 shows for the app (<c>#32768</c>, <c>QWindowPopup</c>),
+    /// whether or not the walk recognised them, and a copy is dropped by <see cref="StrayCopies"/>' twin rule when it
+    /// and its twin were walked under the same window (both under the main window's title in D6's dumps), one inside
+    /// the popup's window box and one at a shifted place. Besides the popup's corners, a copy may be relative to the
+    /// corner of the popup's first item (KeePassXC: the copy of "Clone Entry…" at <c>[0,46]</c>, the real one at
+    /// <c>[62,72]</c>, the first item at <c>[62,26]</c>). The player keeps <see cref="StrayCopies"/>.
+    /// </summary>
+    public static IReadOnlySet<int> SameWindowCopies(IReadOnlyList<WalkedItem> items, IReadOnlyList<OpenPopup> popups)
+    {
+        var stray = new HashSet<int>();
+
+        foreach (var (index, twin, popup) in Candidates(items, WithItemCorners(items, popups)))
+        {
+            if (SameBox(items[index].Window, twin.Window) && StrayPlace(items[index], twin, popup) != null)
+                stray.Add(index);
+        }
+
+        return stray;
+    }
+
+    /// <summary>
+    /// <see cref="KeptCopies"/> for <see cref="SameWindowCopies"/>: copies with a twin in a popup that inspect keeps.
+    /// </summary>
+    public static IReadOnlyList<string> KeptSameWindowCopies(IReadOnlyList<WalkedItem> items, IReadOnlyList<OpenPopup> popups)
+    {
+        var withCorners = WithItemCorners(items, popups);
+        var dropped = SameWindowCopies(items, popups);
+        var kept = new List<string>();
+        var seen = new HashSet<int>();
+
+        foreach (var (index, twin, popup) in Candidates(items, withCorners))
+        {
+            if (dropped.Contains(index) || !seen.Add(index))
+                continue;
+
+            var item = items[index];
+            var why = SameBox(item.Window, twin.Window) ? "not at a shifted place" : $"walked under another window than its twin ({Text(twin.Window)})";
+            kept.Add($"MenuItem \"{item.Info.Name}\"{(item.Info.AutomationId is { Length: > 0 } id ? $" #{id}" : "")} kept outside the open popup ({why}): " +
+                $"copy {Text(item.Screen)} (relative {Text(item.Info.Bounds)}, its window {Text(item.Window)}), " +
+                $"twin {Text(twin.Screen)}, popup window {Text(popup.Bounds)}, client {Text(popup.Client)}, first item {(popup.FirstItem is { } corner ? $"[{corner.X},{corner.Y}]" : "[none]")}");
+        }
+
+        return kept;
+    }
+
+    /// <summary>
+    /// Each popup with the corner of the items that lie in it (<see cref="OpenPopup.FirstItem"/>).
+    /// </summary>
+    private static List<OpenPopup> WithItemCorners(IReadOnlyList<WalkedItem> items, IReadOnlyList<OpenPopup> popups) =>
+        popups.Select(popup =>
+        {
+            var inside = items.Where(w => IsMenuItem(w) && !w.Screen.IsEmpty && Inside(w.Screen, popup.Bounds)).ToList();
+            return inside.Count == 0 ? popup : popup with { FirstItem = new Box(inside.Min(m => m.Screen.X), inside.Min(m => m.Screen.Y), 0, 0) };
+        }).ToList();
+
+    private static bool SameBox(Box a, Box b) => SamePlace(a, b);
+
     private static bool SameSize(Box a, Box b) => Math.Abs(a.Width - b.Width) <= Tolerance && Math.Abs(a.Height - b.Height) <= Tolerance;
 
     private static bool SamePlace(Box a, Box b) => Math.Abs(a.X - b.X) <= Tolerance && Math.Abs(a.Y - b.Y) <= Tolerance && SameSize(a, b);
@@ -201,6 +260,12 @@ public sealed record OpenPopup(Box Bounds, Box Client = default, Box Element = d
     public static implicit operator OpenPopup(Box bounds) => new(bounds);
 
     /// <summary>
+    /// The top-left corner of the popup's items in screen pixels (width and height 0); set only by
+    /// <see cref="PopupItems.SameWindowCopies"/>, so the player's rule is unchanged. Null: unknown.
+    /// </summary>
+    public Box? FirstItem { get; init; }
+
+    /// <summary>
     /// The corners a stray copy's bounds can be relative to.
     /// </summary>
     public IEnumerable<(Box Origin, string What)> Origins
@@ -214,6 +279,9 @@ public sealed record OpenPopup(Box Bounds, Box Client = default, Box Element = d
 
             if (!Element.IsEmpty)
                 yield return (Element, "the popup element's corner");
+
+            if (FirstItem is { } first)
+                yield return (first, "the corner of the popup's first item");
         }
     }
 }

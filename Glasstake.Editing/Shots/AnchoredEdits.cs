@@ -16,6 +16,9 @@ public enum AnchorKind
     Cut,
     /// <summary>Covers an area with a solid box (unreadable, unlike a blur).</summary>
     Redaction,
+    /// <summary>Zooms in on the step's element (or a fixed area) and holds until the anchor ends (A2). Painted at export,
+    /// see <c>Glasstake.Editing.Zoom</c>; never burned into a version.</summary>
+    Zoom,
     /// <summary>An arrow that points at an area or a step's element (A3).</summary>
     Arrow,
     /// <summary>A round number badge on an area or a step's element (A3); its label is <see cref="AnchoredEdit.Text"/>.</summary>
@@ -50,6 +53,8 @@ public sealed record StepAnchor(string StepId, int OffsetMs = 0, int? DurationMs
 /// <param name="Padding">Pixels added around a followed element.</param>
 /// <param name="Thickness">Outline of a highlight in pixels; default about 1/270 of the height.</param>
 /// <param name="FontSize">Caption size in pixels; default about 1/22 of the height.</param>
+/// <param name="ZoomLevel">Zoom: 2 shows half the frame's width; null fits the element (or area) with its padding.</param>
+/// <param name="EaseMs">Zoom: how long the zoom moves in and out; null for the default.</param>
 /// <param name="Style">Look of the overlay (font, colors, box or shadow, free position, dim strength, fades); empty
 /// values come from the brand, else Glasstake's defaults. <paramref name="FontSize"/> and <paramref name="Thickness"/>
 /// win over the style's. Null (older edits.json) draws as before.</param>
@@ -67,12 +72,15 @@ public sealed record AnchoredEdit(
     bool DimOutside = false,
     double? Thickness = null,
     double? FontSize = null,
+    double? ZoomLevel = null,
+    int? EaseMs = null,
     OverlayStyle? Style = null)
 {
     public string Describe() => Kind switch
     {
         AnchorKind.Caption => $"Caption \"{Text}\" on {At}",
         AnchorKind.Cut => $"Cut of {At}",
+        AnchorKind.Zoom => $"Zoom ({(ZoomLevel is { } level ? level.ToString("0.##", CultureInfo.InvariantCulture) + "x" : "fit")}) on {(FollowElement ? $"the element of \"{ElementStepId ?? At.StepId}\"" : Area is { } z ? $"{z.X}, {z.Y}, {z.Width}x{z.Height}" : "?")} on {At}",
         AnchorKind.Badge => $"Badge \"{Text}\" on {Target()} on {At}",
         AnchorKind.Arrow => $"Arrow to {Target()} on {At}",
         _ => $"{Kind} of {(FollowElement ? $"the element of \"{ElementStepId ?? At.StepId}\"" : Area is { } a ? $"{a.X}, {a.Y}, {a.Width}x{a.Height}" : "?")} on {At}"
@@ -212,7 +220,7 @@ public static class Anchors
 
             Rect? area = null;
 
-            if (edit.Kind is AnchorKind.Highlight or AnchorKind.Redaction or AnchorKind.Arrow or AnchorKind.Badge)
+            if (edit.Kind is AnchorKind.Highlight or AnchorKind.Redaction or AnchorKind.Zoom or AnchorKind.Arrow or AnchorKind.Badge)
             {
                 if (edit.FollowElement)
                 {
@@ -255,7 +263,8 @@ public static class Anchors
 
     /// <summary>
     /// The placed edits as an edit of the take's recording: cuts as operations (latest first, so earlier times stay
-    /// valid), captions, highlights and redactions as overlays in recording time.
+    /// valid), captions, highlights and redactions as overlays in recording time. Zooms are left out: they are painted
+    /// at export (<c>Glasstake.Editing.Zoom.ZoomPlan</c>), not burned into the version.
     /// </summary>
     /// <param name="extraCuts">More ranges to cut (recording time), merged with the anchored cuts.</param>
     public static EditState ToState(IEnumerable<AnchorPlacement> placed, IEnumerable<(int StartMs, int EndMs)>? extraCuts = null)
@@ -263,7 +272,7 @@ public static class Anchors
         var list = placed.ToList();
         var cuts = Merge(list.Where(w => w.Edit.Kind == AnchorKind.Cut).Select(s => (s.StartMs, s.EndMs)).Concat(extraCuts ?? []));
         var operations = cuts.OrderByDescending(o => o.Start).Select(s => (TimeOperation)new CutOperation(s.Start, s.End));
-        var overlays = list.Where(w => w.Edit.Kind != AnchorKind.Cut).Select(s => (OverlayItem)new AnchoredOverlayItem(Guid.NewGuid(), s.StartMs, s.EndMs, s.Edit, s.Area));
+        var overlays = list.Where(w => w.Edit.Kind is not (AnchorKind.Cut or AnchorKind.Zoom)).Select(s => (OverlayItem)new AnchoredOverlayItem(Guid.NewGuid(), s.StartMs, s.EndMs, s.Edit, s.Area));
 
         return new EditState([.. operations], [.. overlays]);
     }

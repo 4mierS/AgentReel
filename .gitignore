@@ -6,3 +6,4 @@ bin
 *.user
 *.DotSettings.user
 /artifacts
+/screenshots/

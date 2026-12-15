@@ -939,6 +939,152 @@
   <data name="ConnectNoServer" xml:space="preserve">
     <value>Glasstake.Mcp.exe liegt nicht neben Studio ({0}). Installiere Glasstake neu.</value>
   </data>
+  <!--Zoom (A2)-->
+  <data name="ZoomSection" xml:space="preserve">
+    <value>ZOOM</value>
+  </data>
+  <data name="ZoomHintSteps" xml:space="preserve">
+    <value>Zoome auf das Element eines Schritts und halte bis zu einem späteren Schritt. Wird mit der Shot-Liste gespeichert, damit jeder Neudreh auf das Element zoomt, auch wenn es sich bewegt hat.</value>
+  </data>
+  <data name="ZoomHintManual" xml:space="preserve">
+    <value>Zoome auf einen Bereich der Aufnahme, für die Auswahl in der Zeitleiste (oder 3 Sekunden ab der Abspielposition).</value>
+  </data>
+  <data name="ZoomBaked" xml:space="preserve">
+    <value>In dieser Version sind die Zooms schon eingezeichnet (ein Zoom-Vorschlag, der auf deine Prüfung wartet), deshalb zoomt der Export sie nicht noch einmal.</value>
+  </data>
+  <data name="ZoomFromStep" xml:space="preserve">
+    <value>Hineinzoomen bei Schritt</value>
+  </data>
+  <data name="ZoomUntilStep" xml:space="preserve">
+    <value>Halten bis zum Ende von Schritt</value>
+  </data>
+  <data name="ZoomArea" xml:space="preserve">
+    <value>Bereich in Pixeln</value>
+  </data>
+  <data name="ZoomAreaWidth" xml:space="preserve">
+    <value>B</value>
+  </data>
+  <data name="ZoomAreaHeight" xml:space="preserve">
+    <value>H</value>
+  </data>
+  <data name="ZoomAreaHintSteps" xml:space="preserve">
+    <value>Leer lassen, um auf das Element des Schritts zu zoomen.</value>
+  </data>
+  <data name="ZoomAreaHintManual" xml:space="preserve">
+    <value>Links, oben, Breite und Höhe in Pixeln der Aufnahme.</value>
+  </data>
+  <data name="ZoomLevel" xml:space="preserve">
+    <value>Zoom</value>
+  </data>
+  <data name="ZoomLevelFit" xml:space="preserve">
+    <value>Einpassen</value>
+  </data>
+  <data name="ZoomLevelValue" xml:space="preserve">
+    <value>{0}×</value>
+  </data>
+  <data name="ZoomPadding" xml:space="preserve">
+    <value>Rand</value>
+  </data>
+  <data name="ZoomEase" xml:space="preserve">
+    <value>Übergang</value>
+  </data>
+  <data name="ZoomPixels" xml:space="preserve">
+    <value>{0} px</value>
+  </data>
+  <data name="ZoomMs" xml:space="preserve">
+    <value>{0} ms</value>
+  </data>
+  <data name="ZoomAdd" xml:space="preserve">
+    <value>Zoom hinzufügen</value>
+  </data>
+  <data name="ZoomNone" xml:space="preserve">
+    <value>Noch keine Zooms.</value>
+  </data>
+  <data name="ZoomSavedShotList" xml:space="preserve">
+    <value>Gespeichert mit der Shot-Liste „{0}“ (edits.json): Jeder Neudreh bekommt ihn.</value>
+  </data>
+  <data name="ZoomSavedRecording" xml:space="preserve">
+    <value>Gespeichert bei der Originalaufnahme (zooms.json): Jede Version davon bekommt ihn.</value>
+  </data>
+  <data name="ZoomNoTarget" xml:space="preserve">
+    <value>Nichts zum Zoomen</value>
+  </data>
+  <data name="ZoomNoElement" xml:space="preserve">
+    <value>Schritt „{0}“ hat kein Element. Gib einen Bereich ein.</value>
+  </data>
+  <data name="ZoomNoArea" xml:space="preserve">
+    <value>Gib den Bereich ein: links, oben, Breite und Höhe.</value>
+  </data>
+  <data name="ZoomAdded" xml:space="preserve">
+    <value>Zoom hinzugefügt</value>
+  </data>
+  <data name="ZoomAddedDetail" xml:space="preserve">
+    <value>Jeder Export zeigt ihn; oben siehst du die Vorschau.</value>
+  </data>
+  <data name="ZoomSaveFailed" xml:space="preserve">
+    <value>Der Zoom wurde nicht gespeichert</value>
+  </data>
+  <data name="ZoomRemoveTip" xml:space="preserve">
+    <value>Diesen Zoom entfernen</value>
+  </data>
+  <data name="ZoomNotPlaying" xml:space="preserve">
+    <value>Nicht in dieser Version: {0}</value>
+  </data>
+  <!--Cursor (A4)-->
+  <data name="CursorSection" xml:space="preserve">
+    <value>MAUSZEIGER</value>
+  </data>
+  <data name="CursorHint" xml:space="preserve">
+    <value>Ein größerer Mauszeiger, der zu jedem Klick gleitet, mit einem Effekt dort, wo er klickt. Wird beim Exportieren gezeichnet; die Aufnahme bleibt, wie sie gefilmt wurde.</value>
+  </data>
+  <data name="CursorOn" xml:space="preserve">
+    <value>Schöner Mauszeiger</value>
+  </data>
+  <data name="CursorScale" xml:space="preserve">
+    <value>Größe</value>
+  </data>
+  <data name="CursorScaleValue" xml:space="preserve">
+    <value>{0}×</value>
+  </data>
+  <data name="CursorSmoothing" xml:space="preserve">
+    <value>Glättung</value>
+  </data>
+  <data name="CursorEffect" xml:space="preserve">
+    <value>Klick-Effekt</value>
+  </data>
+  <data name="CursorEffectRipple" xml:space="preserve">
+    <value>Welle</value>
+  </data>
+  <data name="CursorEffectRing" xml:space="preserve">
+    <value>Ring</value>
+  </data>
+  <data name="CursorEffectNone" xml:space="preserve">
+    <value>Keiner</value>
+  </data>
+  <data name="CursorOnlyThis" xml:space="preserve">
+    <value>Nur für dieses Video</value>
+  </data>
+  <data name="CursorSavedShotList" xml:space="preserve">
+    <value>Gespeichert mit der Shot-Liste „{0}“: Jeder Nachdreh bekommt diesen Mauszeiger.</value>
+  </data>
+  <data name="CursorSavedRecording" xml:space="preserve">
+    <value>Gespeichert mit dieser Aufnahme und allen ihren Bearbeitungen.</value>
+  </data>
+  <data name="CursorSavedOverride" xml:space="preserve">
+    <value>Nur für dieses Video gespeichert; die anderen behalten ihren Mauszeiger.</value>
+  </data>
+  <data name="CursorFromClicks" xml:space="preserve">
+    <value>Der Mauszeiger gleitet zu den {0} Klicks der Aufnahme.</value>
+  </data>
+  <data name="CursorFromTrack" xml:space="preserve">
+    <value>Der Mauszeiger folgt dem aufgezeichneten Weg.</value>
+  </data>
+  <data name="CursorNoPositions" xml:space="preserve">
+    <value>Diese Aufnahme hat keine Mauszeiger-Positionen. Nimm mit eingeschalteter Mauszeiger-Spur auf, damit hier einer erscheint.</value>
+  </data>
+  <data name="CursorSaveFailed" xml:space="preserve">
+    <value>Der Mauszeiger ließ sich nicht speichern</value>
+  </data>
   <!--A3: overlay style and brand.-->
   <data name="OverlayStyleSection" xml:space="preserve">
     <value>STIL</value>

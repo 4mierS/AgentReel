@@ -28,13 +28,14 @@ public sealed class RecorderTools(RecordingSession session, ILogger<RecorderTool
         [Description("Maximum frames per second, 1 to 60.")] int framerate = 15,
         [Description("Whether the mouse cursor is visible in the recording.")] bool showCursor = true,
         [Description("Optional crop inside the target in pixels relative to its top left corner, as \"x,y,width,height\".")] string? region = null,
-        [Description("The recording stops by itself after this many seconds.")] int maxSeconds = 300)
+        [Description("The recording stops by itself after this many seconds.")] int maxSeconds = 300,
+        [Description("Record where the cursor is and where it clicks, so exports can draw a larger, smoothed cursor with click effects (set_cursor). The system cursor is then left out of the frames (showCursor is ignored).")] bool recordCursor = false)
     {
         if (maxSeconds is < 1 or > 3600)
             throw new McpException("maxSeconds must be between 1 and 3600.");
 
         var resolved = Resolve(target);
-        var options = new CaptureOptions(resolved, framerate, showCursor, ParseRegion(region));
+        var options = new CaptureOptions(resolved, framerate, showCursor && !recordCursor, ParseRegion(region), recordCursor);
 
         ActiveRecording active;
 

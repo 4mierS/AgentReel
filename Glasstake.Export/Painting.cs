@@ -20,6 +20,16 @@ public interface IFramePainter
     void Paint(uint[] source, int width, int height, uint[] target);
 }
 
+/// <summary>
+/// A painter whose picture depends on when the frame plays (A4's cursor; time-based stages can share it). The exporter
+/// calls <see cref="Seek"/> with the frame's start time before each <see cref="IFramePainter.Paint"/>.
+/// </summary>
+public interface ITimedPainter
+{
+    /// <param name="timeMs">When the frame starts, in milliseconds from the start of the exported frames.</param>
+    void Seek(int timeMs);
+}
+
 public static class FramePainters
 {
     /// <summary>
@@ -28,9 +38,15 @@ public static class FramePainters
     public static IFramePainter? Then(this IFramePainter? first, IFramePainter? second) =>
         first == null ? second : second == null ? first : new Chain(first, second);
 
-    private sealed class Chain(IFramePainter first, IFramePainter second) : IFramePainter
+    private sealed class Chain(IFramePainter first, IFramePainter second) : IFramePainter, ITimedPainter
     {
         private uint[]? _middle;
+
+        public void Seek(int timeMs)
+        {
+            (first as ITimedPainter)?.Seek(timeMs);
+            (second as ITimedPainter)?.Seek(timeMs);
+        }
 
         public (int Width, int Height) OutputSize(int width, int height)
         {

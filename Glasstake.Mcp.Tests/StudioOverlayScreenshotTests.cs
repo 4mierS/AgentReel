@@ -15,7 +15,7 @@ namespace Glasstake.Mcp.Tests;
 /// <summary>
 /// A3 on screen: starts the built Studio on a synthetic recording (English, then German), adds a caption, a highlight,
 /// an arrow and a number badge through UI Automation and saves PNG screenshots of the editor with the new style controls
-/// and the BRAND panel. CI uploads them (build.yml, artifact "studio-screenshots") for Amir to look at; nobody has seen
+/// and the BRAND panel. CI uploads them (build.yml, artifact "screenshots") for Amir to look at; nobody has seen
 /// these controls on screen otherwise. The test checks that each control is there and each screenshot was taken.
 /// </summary>
 [Collection("Stdio")]
@@ -25,9 +25,10 @@ public sealed class StudioOverlayScreenshotTests : IDisposable
     private const int FrameHeight = 600;
 
     /// <summary>
-    /// Where the screenshots go: the "screenshots" folder next to the tests (build.yml uploads it).
+    /// Where the screenshots go: RUNNER_TEMP\glasstake-screenshots on GitHub Actions (build.yml's "Upload screenshots"
+    /// step, artifact "screenshots"), else the temp folder.
     /// </summary>
-    public static string ScreenshotFolder => Path.Combine(AppContext.BaseDirectory, "screenshots");
+    public static string ScreenshotFolder => Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP") is { Length: > 0 } runner ? runner : Path.Combine(Path.GetTempPath(), "Glasstake.Tests"), "glasstake-screenshots");
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "Glasstake.Tests", "A3-shots-" + Guid.NewGuid().ToString("N")[..8]);
 

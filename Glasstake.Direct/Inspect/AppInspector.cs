@@ -211,8 +211,11 @@ public sealed class AppInspector : IDisposable
         if (elements.Count == 0)
             throw new InvalidOperationException($"Process {ProcessId} has no windows with UI Automation elements.");
 
+        //The popup windows Win32 shows and the stray copies of their items (docs/dogfood.md F61, P30).
+        elements = InspectPopups.Apply(Uia, elements, clicked is { Count: > 0 }, out var popups);
+
         var inspected = elements.Select(s => new InspectedElement(s.Info, State(s.Element, true), State(s.Element, false))).ToList();
-        return Inspector.Build(ProcessId, ProcessName(), inspected, clicked, depth, masks);
+        return Inspector.Build(ProcessId, ProcessName(), inspected, clicked, depth, masks) with { Popups = popups.Count == 0 ? null : popups };
     }
 
     /// <summary>

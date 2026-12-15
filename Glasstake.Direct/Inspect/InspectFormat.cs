@@ -58,6 +58,9 @@ public static class InspectFormat
         if (report.Clicked.Count > 0)
             text.AppendLine("Clicked first: " + string.Join(" > ", report.Clicked));
 
+        foreach (var line in report.Popups ?? [])
+            text.AppendLine(line);
+
         text.AppendLine("Each element: type \"name\" #automationId .class [x,y w×h in its window], then → the locator for a shot list step.");
 
         string? window = null;
