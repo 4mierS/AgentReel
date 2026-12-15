@@ -63,6 +63,12 @@ public sealed record InspectReport(
     /// How the inspector started the app (<see cref="InspectLaunch"/>); null when it attached to a running one.
     /// </summary>
     public string? Launch { get; init; }
+
+    /// <summary>
+    /// The popup windows (<c>#32768</c>, <c>QWindowPopup</c>) seen during the walk and the stray copies of their items
+    /// dropped or kept (<see cref="InspectPopups"/>, docs/dogfood.md P30); null when there was nothing to say.
+    /// </summary>
+    public IReadOnlyList<string>? Popups { get; init; }
 }
 
 /// <summary>
@@ -161,7 +167,7 @@ public static partial class Inspector
             .Select(s => new InspectedElement(new ElementInfo(s.AutomationId, s.Name, s.ControlType, s.ClassName, s.Path ?? [], s.Bounds, s.Window ?? ""), s.Enabled, s.Offscreen))
             .ToList();
 
-        return Build(saved.ProcessId, saved.ProcessName, elements, saved.Clicked ?? [], null, masks) with { Total = saved.Total, Truncated = saved.Truncated, CaptureNote = saved.CaptureNote, Launch = saved.Launch };
+        return Build(saved.ProcessId, saved.ProcessName, elements, saved.Clicked ?? [], null, masks) with { Total = saved.Total, Truncated = saved.Truncated, CaptureNote = saved.CaptureNote, Launch = saved.Launch, Popups = saved.Popups };
     }
 
     /// <summary>
