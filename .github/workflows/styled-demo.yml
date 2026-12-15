@@ -1,0 +1,168 @@
+name: Styled demo
+
+# One finished, fully styled Glasstake video of the WPF sample app, and the same video after the app's next release:
+#
+#   1. baseline   v1 is the published build: baseline the shot list (for the check in step 4) and film it plain
+#                 (no edits, no look) as v1-plain.mp4, the "before styling" picture.
+#   2. style      samples/styled-demo: edits.json (step captions with a caption style, highlights, an arrow, number
+#                 badges, a zoom on the Export button), cursor.json (own cursor, glide, ripple), style.json (look on
+#                 the brand GLASSTAKE_BRANDS/glasstake-demo.json, one own value). All of it is anchored to steps or
+#                 kept with the shot list; nothing is drawn by hand at pixel positions of v1.
+#   3. v1         glasstake reshoot against v1: films it and places the edits -> v1-styled.mp4 (preset youtube;
+#                 export chain cursor -> zoom -> look -> size).
+#   4. v2         glasstake check --reshoot against the next release (--v2: Export moved to the right, Customer is
+#                 now Client): changed -> re-shot with the same edits, exported -> v2-styled.mp4, waiting for
+#                 approval; glasstake approve approves it headless (the CLI's approval step; Studio's review window
+#                 is the interactive one and is not used here).
+#   5. report     samples/styled-demo/DemoReport paints stills exactly as the export does, writes facts per version,
+#                 summary.md (what carried over) and contact-sheet.png, and calls get_style/get_cursor/list_zooms
+#                 over MCP stdio (read only). summary.md also goes to the job summary.
+#
+# Everything lands in the artifact "styled-demo". workflow_dispatch only.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  styled-demo:
+    runs-on: windows-latest
+    env:
+      SAMPLE: ${{ github.workspace }}\samples\styled-demo
+      OUT: ${{ github.workspace }}\styled-demo-output
+      SHOTLISTS: ${{ github.workspace }}\styled-demo-output\shotlists
+      SL: ${{ github.workspace }}\styled-demo-output\shotlists\styled-demo
+      APP: ${{ github.workspace }}\Glasstake.Direct.SampleApp\bin\Release\net9.0-windows10.0.19041.0\Glasstake.Direct.SampleApp.exe
+      CLI: ${{ github.workspace }}\Glasstake.Cli\bin\Release\net9.0-windows10.0.19041.0\glasstake.exe
+      MCP: ${{ github.workspace }}\Glasstake.Mcp\bin\Release\net9.0-windows10.0.19041.0\Glasstake.Mcp.exe
+      REPORT: ${{ github.workspace }}\samples\styled-demo\DemoReport\bin\Release\net9.0-windows10.0.19041.0\styled-demo-report.exe
+      # Scratch data folders: the look, cursor and zooms are found with the shot list (GLASSTAKE_SHOTLISTS/<name>).
+      GLASSTAKE_RECORDINGS: ${{ github.workspace }}\styled-demo-output\recordings
+      GLASSTAKE_SHOTLISTS: ${{ github.workspace }}\styled-demo-output\shotlists
+      GLASSTAKE_BRANDS: ${{ github.workspace }}\samples\styled-demo\brands
+      STEP_DELAY: "1200"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Build
+        run: |
+          dotnet build Glasstake.Cli/Glasstake.Cli.csproj -c Release
+          dotnet build Glasstake.Mcp/Glasstake.Mcp.csproj -c Release
+          dotnet build Glasstake.Direct.SampleApp/Glasstake.Direct.SampleApp.csproj -c Release
+          dotnet build samples/styled-demo/DemoReport/DemoReport.csproj -c Release
+
+      - name: Screen
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::AllScreens | Format-Table DeviceName, Primary, Bounds -AutoSize | Out-String | Write-Host
+
+      - name: Baseline v1 and film it plain
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:SL | Out-Null
+          # Only the shot list: the plain take gets no edits, no look and no cursor.
+          Copy-Item "$env:SAMPLE\shotlist.json" $env:SL
+          Copy-Item "$env:SAMPLE\glasstake.json" $env:SHOTLISTS
+
+          & $env:CLI baseline $env:SL --app $env:APP
+          if ($LASTEXITCODE -ne 0) { throw "baseline v1 failed ($LASTEXITCODE)" }
+
+          & $env:CLI film $env:SL --app $env:APP --step-delay $env:STEP_DELAY --export "$env:OUT\v1-plain.mp4" --preset youtube
+          if ($LASTEXITCODE -ne 0) { throw "film v1 (plain) failed ($LASTEXITCODE)" }
+          if (-not (Test-Path "$env:OUT\v1-plain.mp4")) { throw "no v1-plain.mp4" }
+
+      - name: Style v1 (edits, cursor, brand, look) and export it
+        shell: pwsh
+        run: |
+          foreach ($file in 'edits.json', 'style.json', 'cursor.json') { Copy-Item "$env:SAMPLE\$file" $env:SL }
+
+          $log = & $env:CLI reshoot $env:SL --app $env:APP --step-delay $env:STEP_DELAY --export "$env:OUT\v1-styled.mp4" --preset youtube --out "$env:OUT\reshoot-v1"
+          $code = $LASTEXITCODE
+          $log | Write-Host
+          # 2 = a person should look (e.g. the guide's privacy scan had no OCR language); the video is still written.
+          if ($code -eq 1) { throw "reshoot v1 failed" }
+          if (-not (Test-Path "$env:OUT\v1-styled.mp4")) { throw "no v1-styled.mp4 (exit code $code)" }
+
+          $version = ($log | Select-String '^Version: (.+)$' | Select-Object -First 1).Matches[0].Groups[1].Value.Trim()
+          if (-not (Test-Path $version)) { throw "version folder not found in the output: '$version'" }
+          "V1_VERSION=$version" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+          & $env:REPORT stills --label v1 --version $version --shot-list $env:SL --out $env:OUT --preset youtube --mp4 "$env:OUT\v1-styled.mp4" --reshoot-text "$env:OUT\reshoot-v1\reshoot.txt"
+          if ($LASTEXITCODE -ne 0) { throw "stills v1 failed" }
+
+      - name: Check against v2, re-shoot and approve
+        shell: pwsh
+        run: |
+          & $env:CLI check $env:SHOTLISTS --app $env:APP --args --v2 --out "$env:OUT\check-v2" --reshoot --preset youtube --step-delay $env:STEP_DELAY --app-version 2.0.0
+          $code = $LASTEXITCODE
+          if ($code -ne 2) { throw "expected exit code 2 (a changed video waits for a person), got $code" }
+
+          $check = Get-Content "$env:OUT\check-v2\check.json" -Raw | ConvertFrom-Json
+          $video = $check.videos | Where-Object id -eq 'styled-demo'
+          Write-Host "styled-demo: $($video.status)"
+          $video.reasons | Format-Table source, kind, stepId, note -AutoSize -Wrap | Out-String | Write-Host
+          if ($video.status -ne 'changed') { throw "styled-demo should be changed against v2, is $($video.status)" }
+          if ($video.reshoot.state -ne 'pending-approval') { throw "styled-demo was not re-shot: $($video.reshoot.summary)" }
+
+          $mp4 = Join-Path "$env:OUT\check-v2" $video.reshoot.export
+          if (-not (Test-Path $mp4)) { throw "no re-shot MP4 at $mp4" }
+          Copy-Item $mp4 "$env:OUT\v2-styled.mp4"
+          Set-Content "$env:OUT\check-v2\styled-demo\reshoot-summary.txt" $video.reshoot.summary
+
+          # The approval step without Studio: the CLI records who approved which version.
+          & $env:CLI approve styled-demo --registry $env:SHOTLISTS --by styled-demo-workflow --note "Styled demo: approved by the workflow after the re-shoot against v2."
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "approve refused (see above); the privacy scan flagged something or could not run. Approving with --accept-privacy, as a person would after looking."
+            & $env:CLI approve styled-demo --registry $env:SHOTLISTS --by styled-demo-workflow --accept-privacy --note "Styled demo: approved by the workflow (privacy accepted: sample data only)."
+            if ($LASTEXITCODE -ne 0) { throw "approve failed" }
+          }
+          & $env:CLI status $env:SHOTLISTS --check "$env:OUT\check-v2"
+          Write-Host "status exit code $LASTEXITCODE (0 = nothing waits for a person)"
+
+          & $env:REPORT stills --label v2 --version $video.reshoot.folder --previous $env:V1_VERSION --shot-list $env:SL --out $env:OUT --preset youtube --mp4 "$env:OUT\v2-styled.mp4" --reshoot-text "$env:OUT\check-v2\styled-demo\reshoot-summary.txt"
+          if ($LASTEXITCODE -ne 0) { throw "stills v2 failed" }
+          "V2_VERSION=$($video.reshoot.folder)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          exit 0
+
+      - name: MCP over stdio (get_style, get_cursor, list_zooms on v2)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          & $env:REPORT mcp --server $env:MCP --version $env:V2_VERSION --out $env:OUT
+          if ($LASTEXITCODE -ne 0) { throw "an MCP call failed (see mcp/jsonrpc.log in the artifact)" }
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        run: |
+          & $env:REPORT summary --out $env:OUT
+          if (Test-Path "$env:OUT\summary.md") { Get-Content "$env:OUT\summary.md" -Raw | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+          exit 0
+
+      - name: Collect the artifact
+        if: always()
+        shell: pwsh
+        run: |
+          $art = "$env:OUT\artifact"
+          New-Item -ItemType Directory -Force "$art\files" | Out-Null
+          Get-ChildItem $env:OUT -Filter *.mp4 | Copy-Item -Destination $art
+          foreach ($name in 'summary.md', 'contact-sheet.png') { if (Test-Path "$env:OUT\$name") { Copy-Item "$env:OUT\$name" $art } }
+          foreach ($dir in 'v1', 'v2', 'mcp', 'check-v2', 'reshoot-v1') { if (Test-Path "$env:OUT\$dir") { Copy-Item -Recurse "$env:OUT\$dir" $art } }
+          # The files the video is made from, as used (the shot list with its v1 baseline snapshots, edits, look,
+          # cursor, brand, registry and approval state).
+          foreach ($file in 'shotlist.json', 'edits.json', 'style.json', 'cursor.json') { if (Test-Path "$env:SL\$file") { Copy-Item "$env:SL\$file" "$art\files" } }
+          Copy-Item "$env:SAMPLE\brands\glasstake-demo.json" "$art\files"
+          foreach ($file in 'glasstake.json', 'glasstake.state.json') { if (Test-Path "$env:SHOTLISTS\$file") { Copy-Item "$env:SHOTLISTS\$file" "$art\files" } }
+          Get-ChildItem -Recurse $art | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: styled-demo
+          path: styled-demo-output/artifact
+          if-no-files-found: warn

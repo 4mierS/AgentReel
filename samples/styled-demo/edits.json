@@ -1,0 +1,17 @@
+{
+  "edits": [
+    { "id": "customer-highlight", "kind": "highlight", "at": { "stepId": "customer" }, "followElement": true, "padding": 6, "dimOutside": true },
+    { "id": "title", "kind": "caption", "at": { "stepId": "customer" }, "text": "Save an invoice as PNG", "position": "top", "style": { "font": "Bahnschrift", "fontSize": 24, "backdrop": "shadow", "fadeInMs": 400, "fadeOutMs": 400 } },
+    { "id": "customer-caption", "kind": "caption", "at": { "stepId": "customer" }, "text": "Type the customer's name" },
+    { "id": "export-arrow", "kind": "arrow", "at": { "stepId": "export" }, "followElement": true, "padding": 4 },
+    { "id": "export-badge", "kind": "badge", "at": { "stepId": "export" }, "followElement": true, "padding": 4, "text": "1" },
+    { "id": "export-zoom", "kind": "zoom", "at": { "stepId": "export" }, "followElement": true, "padding": 40, "zoomLevel": 1.5, "easeMs": 600 },
+    { "id": "export-caption", "kind": "caption", "at": { "stepId": "export" }, "text": "Click Export…", "position": "top" },
+    { "id": "format-badge", "kind": "badge", "at": { "stepId": "format" }, "followElement": true, "padding": 4, "text": "2" },
+    { "id": "format-caption", "kind": "caption", "at": { "stepId": "format" }, "text": "Pick PNG as the format" },
+    { "id": "save-highlight", "kind": "highlight", "at": { "stepId": "save" }, "followElement": true, "padding": 4, "style": { "color": "#10B981", "thickness": 4 } },
+    { "id": "save-badge", "kind": "badge", "at": { "stepId": "save" }, "followElement": true, "padding": 4, "text": "3", "style": { "color": "#10B981" } },
+    { "id": "save-caption", "kind": "caption", "at": { "stepId": "save" }, "text": "Save the invoice" },
+    { "id": "saved-caption", "kind": "caption", "at": { "stepId": "saved" }, "text": "Done: the invoice is saved", "style": { "x": 0.5, "y": 0.55, "fontSize": 22, "boxColor": "#E6047857", "fadeInMs": 300 } }
+  ]
+}
