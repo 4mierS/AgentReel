@@ -41,7 +41,17 @@ No product code changed. New files only:
 
 ## Run
 
-(Filled in after the dispatch.)
+Styled demo run 49492997888 (green, pull request trigger; dispatch needs the workflow on main), artifact
+`styled-demo`. Build run 49492997782 green.
+
+- v1 styled: 13 of 13 edits placed; 8.2 s; 102 version frames -> 151 export frames; 626x373 -> 862x484; 0.74 MB.
+- v2 (`check --reshoot`): `changed` (Customer->Client, Export +510 px); 13 of 13 edits carried over; 8.1 s;
+  150 export frames; 0.66 MB; privacy clean; `glasstake approve` worked headless, `status` exit 0.
+- Arrow, badge 1 and the 1.5x zoom followed Export +510 px (zoom view x 0-417 -> 209-626); the customer captions and
+  highlight are flagged "step changed: check that it still fits".
+- MCP stdio: `get_style`, `get_cursor`, `list_zooms` answered. Finding: `get_style` includes OverlayStyle's computed
+  properties (`fontOrDefault`, `textColorOrDefault` as a WPF color object), noise for the agent; not fixed.
+- Nobody has watched the pixels yet (artifact downloads are blocked in cloud sessions).
 
 ## Not verified
 

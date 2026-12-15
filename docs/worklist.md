@@ -130,3 +130,9 @@ Text guide in German with translated captions; one Glasstake link that always se
 
 - Dogfooding: 3 real videos of a real Windows app, newer version, re-shoot; note every failure.
 - Hand-testing Studio gestures and the F8 hotkey.
+
+## DEMO1 (done, PR #52): styled demo video
+
+`.github/workflows/styled-demo.yml` + `samples/styled-demo/`: WPF sample filmed with step captions (caption style),
+highlights, arrow, badges, a step-anchored zoom, own cursor, brand and youtube look; re-shot against `--v2` with
+13 of 13 edits carried over; artifact `styled-demo` (run 49492997888). Details in `docs/progress/DEMO1.md`.

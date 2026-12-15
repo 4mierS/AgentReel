@@ -212,6 +212,10 @@ Done (all merged and pushed):
   glide to clicks, ripple; `cursor.json` + per-video override, MCP `get_cursor`/`set_cursor`, Studio CURSOR panel, off
   unless set); export chain cursor → zoom → look; P9x inspect leftovers (P29–P31). Studio screenshots EN/DE in the
   Build artifact "screenshots". Never checked: mouse gestures by hand, a real export with a brand, new tools over stdio.
+- DEMO1 (2026-12-15, PR #52): `styled-demo.yml` films the WPF sample fully styled (captions, highlights, arrow, badges,
+  zoom, cursor, brand, youtube look) and re-shoots it against `--v2`: 13 of 13 edits carried over, arrow/badge/zoom
+  followed Export +510 px (run 49492997888, artifact `styled-demo`). Not watched yet; `get_style` returns computed
+  OverlayStyle properties (noise); look/cursor/zooms are found only for shot lists in the store.
 - CI rule (Amir): sessions do not push or dispatch while iterating; one push and one demo run at the end.
 
 Known limits: real keyboard input during a run lands in the app (re-shoot in a VM/CI); a step whose element is in a
