@@ -159,7 +159,7 @@ public sealed record CaptionProposal(string ShotList, string TakeId, IReadOnlyLi
         foreach (var operation in state.Operations)
             clips = operation.Apply(clips, new FramePixels(), CancellationToken.None);
 
-        var plan = EditDocument.Plan(clips, state, take.Width, take.Height);
+        var plan = EditDocument.Plan(clips, state, take.Width, take.Height, Style.StyleLocation.OverlaysOf(take));
         var record = plan.Record with { Tool = "propose_captions" };
 
         return RecordingLibrary.Derive(take, plan.Frames, record, project =>

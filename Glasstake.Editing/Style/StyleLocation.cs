@@ -36,4 +36,47 @@ public sealed record StyleLocation(string Folder, string? ShotList)
     public void Save(VideoStyle style) => style.Save(Folder);
 
     public bool Delete() => VideoStyle.Delete(Folder);
+
+    /// <summary>
+    /// The brand this video uses: the one its style.json names, else the user's default brand; null for none.
+    /// </summary>
+    public Brand? Brand() => Brands.Load(VideoStyle.BrandOf(Folder) ?? Brands.DefaultName, Folder);
+
+    /// <summary>
+    /// The look to start from when a video has none yet: the default brand's look (named in it, so later brand changes
+    /// reach it), else Glasstake's default look.
+    /// </summary>
+    public VideoStyle NewStyle() =>
+        Brands.Load(Brands.DefaultName) is { Look: { } look } ? look with { Brand = Brands.DefaultName } : VideoStyle.Default;
+
+    /// <summary>
+    /// The overlay defaults of the brand <paramref name="recording"/> uses; null for none (Glasstake's defaults).
+    /// Never throws: a broken brand or style file counts as none.
+    /// </summary>
+    public static OverlayStyle? OverlaysOf(Recording recording)
+    {
+        try
+        {
+            return Of(recording).Brand()?.Overlays;
+        }
+        catch (Exception ex) when (ex is ArgumentException or System.IO.IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The overlay defaults of the brand shot list <paramref name="shotList"/> uses.
+    /// </summary>
+    public static OverlayStyle? OverlaysOfShotList(string shotList, ShotListStore? store = null)
+    {
+        try
+        {
+            return ForShotList(shotList, store).Brand()?.Overlays;
+        }
+        catch (Exception ex) when (ex is ArgumentException or System.IO.IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 }

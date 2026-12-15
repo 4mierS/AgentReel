@@ -100,7 +100,7 @@ public static class ShotFilm
         foreach (var operation in state.Operations)
             clips = operation.Apply(clips, new FramePixels(), CancellationToken.None);
 
-        var plan = EditDocument.Plan(clips, state, raw.Width, raw.Height);
+        var plan = EditDocument.Plan(clips, state, raw.Width, raw.Height, Style.StyleLocation.OverlaysOf(raw));
         var record = plan.Record with { Tool = "reshoot" };
 
         return RecordingLibrary.Derive(raw, plan.Frames, record, project =>

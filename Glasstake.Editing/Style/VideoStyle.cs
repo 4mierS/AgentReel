@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Glasstake.Editing.Style;
 
@@ -19,6 +21,9 @@ namespace Glasstake.Editing.Style;
 /// <param name="ShadowBlur">How soft the shadow is.</param>
 /// <param name="ShadowOffset">How far the shadow falls below the window.</param>
 /// <param name="Aspect">Widens the padding to a fixed shape like 16:9, 4:3 or 1:1; null keeps the window's shape.</param>
+/// <param name="Brand">The brand template this look builds on (a user brand's name or a path to a brand .json relative
+/// to style.json; "none" for no brand). style.json then keeps only the values that differ from the brand's look, so a
+/// change of the brand reaches every video that uses it. See <see cref="Style.Brand"/>.</param>
 public sealed record VideoStyle(
     string Background = "#5B6CF9",
     string? BackgroundTo = "#A855F7",
@@ -28,7 +33,8 @@ public sealed record VideoStyle(
     int Shadow = 45,
     int ShadowBlur = 24,
     int ShadowOffset = 8,
-    string? Aspect = null)
+    string? Aspect = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Brand = null)
 {
     public const string FileName = "style.json";
 
@@ -89,7 +95,8 @@ public sealed record VideoStyle(
             Background = Hex(ParseColor(Background, "background")),
             BackgroundTo = BackgroundTo == null ? null : Hex(ParseColor(BackgroundTo, "backgroundTo")),
             GradientAngle = ((GradientAngle % 360) + 360) % 360,
-            Aspect = Aspect == null ? null : $"{ParseAspect(Aspect).Width}:{ParseAspect(Aspect).Height}"
+            Aspect = Aspect == null ? null : $"{ParseAspect(Aspect).Width}:{ParseAspect(Aspect).Height}",
+            Brand = string.IsNullOrWhiteSpace(Brand) ? null : Brand.Trim()
         };
     }
 
@@ -128,7 +135,8 @@ public sealed record VideoStyle(
     private static int Gcd(int a, int b) => b == 0 ? a : Gcd(b, a % b);
 
     /// <summary>
-    /// The style in a folder (a shot list's or a recording's), null if there is none or it cannot be read.
+    /// The style in a folder (a shot list's or a recording's), null if there is none or it cannot be read. When it
+    /// names a brand, the brand's look fills every value style.json does not set.
     /// </summary>
     public static VideoStyle? Load(string folder)
     {
@@ -136,20 +144,77 @@ public sealed record VideoStyle(
 
         try
         {
-            return File.Exists(path) ? JsonSerializer.Deserialize<VideoStyle>(File.ReadAllText(path), Json)?.Validate() : null;
+            if (!File.Exists(path))
+                return null;
+
+            if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject own)
+                return null;
+
+            var brand = own["brand"] is JsonValue value && value.TryGetValue<string>(out var name) ? name : null;
+            var look = Style.Brands.Load(brand, folder)?.Look;
+
+            if (look != null)
+            {
+                //The brand's look under the video's own values.
+                var merged = JsonSerializer.SerializeToNode(look, Json)!.AsObject();
+
+                foreach (var (key, node) in own)
+                    merged[key] = node?.DeepClone();
+
+                own = merged;
+            }
+
+            return own.Deserialize<VideoStyle>(Json)?.Validate();
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
             return null;
         }
     }
 
     /// <summary>
-    /// Saves the style into the folder (validated first), replacing an earlier one.
+    /// The brand style.json in a folder names, null for none (the default brand then applies to overlays).
+    /// </summary>
+    public static string? BrandOf(string folder)
+    {
+        var path = Path.Combine(folder, FileName);
+
+        try
+        {
+            return File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonObject own && own["brand"] is JsonValue value && value.TryGetValue<string>(out var name)
+                ? name
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Saves the style into the folder (validated first), replacing an earlier one. With a brand that has a look, only
+    /// the values that differ from the brand's look are written.
     /// </summary>
     public void Save(string folder)
     {
         var json = ToJson();
+        var style = Validate();
+
+        if (style.Brand != null && Style.Brands.Load(style.Brand, folder)?.Look is { } look)
+        {
+            var own = JsonSerializer.SerializeToNode(style, Json)!.AsObject();
+            var brand = JsonSerializer.SerializeToNode(look with { Brand = style.Brand }, Json)!.AsObject();
+            var differs = new JsonObject();
+
+            foreach (var (key, node) in own)
+            {
+                if (key == "brand" || !JsonNode.DeepEquals(node, brand[key]))
+                    differs[key] = node?.DeepClone();
+            }
+
+            json = differs.ToJsonString(Json);
+        }
+
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, FileName);
         var temp = path + ".tmp";
