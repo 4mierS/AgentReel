@@ -93,7 +93,15 @@ public sealed record ShotTake(string ShotList, DateTime Filmed, Box Region, IRea
 /// <param name="Dialog">The visible frame of the dialog the step's element is in, in recording pixels, at the moment
 /// its guide screenshot shows (before a click, after anything else); null for the main window, or when the dialog was
 /// not open at that moment. Guides crop the step's screenshot to it.</param>
-public sealed record TakeStep(string StepId, ShotAction Action, StepStatus Status, int StartMs, int EndMs, Box? Element = null, Drift? Drift = null, string? Caption = null, string? Error = null, Box? Dialog = null)
+/// <param name="Click">Where and when a click or double click step clicked (the presentable cursor ripples there); null
+/// for other steps and for takes filmed before it was recorded.</param>
+public sealed record TakeStep(string StepId, ShotAction Action, StepStatus Status, int StartMs, int EndMs, Box? Element = null, Drift? Drift = null, string? Caption = null, string? Error = null, Box? Dialog = null, TakeClick? Click = null)
 {
     public bool Played => Status == StepStatus.Done;
 }
+
+/// <summary>
+/// A click of a take step: the centre of the clicked element in recording pixels (where the guarded mouse click lands,
+/// and where a pattern click is shown), and when it happened in recording time.
+/// </summary>
+public sealed record TakeClick(int X, int Y, int Ms);

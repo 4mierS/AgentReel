@@ -997,4 +997,62 @@
     <value>Glasstake.Mcp.exe was not found next to Studio ({0}). Reinstall Glasstake.</value>
     <comment>{0}: expected path</comment>
   </data>
+  <!--Cursor (A4)-->
+  <data name="CursorSection" xml:space="preserve">
+    <value>CURSOR</value>
+  </data>
+  <data name="CursorHint" xml:space="preserve">
+    <value>A larger cursor that glides to every click, with an effect where it clicks. Drawn when you export; the recording stays as filmed.</value>
+  </data>
+  <data name="CursorOn" xml:space="preserve">
+    <value>Presentable cursor</value>
+  </data>
+  <data name="CursorScale" xml:space="preserve">
+    <value>Size</value>
+  </data>
+  <data name="CursorScaleValue" xml:space="preserve">
+    <value>{0}×</value>
+    <comment>{0}: the cursor size, like 1.5</comment>
+  </data>
+  <data name="CursorSmoothing" xml:space="preserve">
+    <value>Smoothing</value>
+  </data>
+  <data name="CursorEffect" xml:space="preserve">
+    <value>Click effect</value>
+  </data>
+  <data name="CursorEffectRipple" xml:space="preserve">
+    <value>Ripple</value>
+  </data>
+  <data name="CursorEffectRing" xml:space="preserve">
+    <value>Ring</value>
+  </data>
+  <data name="CursorEffectNone" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="CursorOnlyThis" xml:space="preserve">
+    <value>Only for this video</value>
+  </data>
+  <data name="CursorSavedShotList" xml:space="preserve">
+    <value>Kept with the shot list “{0}”: every re-shoot gets this cursor.</value>
+    <comment>{0}: shot list name</comment>
+  </data>
+  <data name="CursorSavedRecording" xml:space="preserve">
+    <value>Kept with this recording and all its edits.</value>
+  </data>
+  <data name="CursorSavedOverride" xml:space="preserve">
+    <value>Kept for this video only; the others keep their cursor.</value>
+  </data>
+  <data name="CursorFromClicks" xml:space="preserve">
+    <value>The cursor glides to the take's {0} clicks.</value>
+    <comment>{0}: number of clicks</comment>
+  </data>
+  <data name="CursorFromTrack" xml:space="preserve">
+    <value>The cursor follows the recorded path.</value>
+  </data>
+  <data name="CursorNoPositions" xml:space="preserve">
+    <value>This recording has no cursor positions. Record with the cursor track on to show a cursor here.</value>
+  </data>
+  <data name="CursorSaveFailed" xml:space="preserve">
+    <value>The cursor could not be saved</value>
+  </data>
 </root>

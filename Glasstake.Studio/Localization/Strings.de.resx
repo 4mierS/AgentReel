@@ -939,4 +939,59 @@
   <data name="ConnectNoServer" xml:space="preserve">
     <value>Glasstake.Mcp.exe liegt nicht neben Studio ({0}). Installiere Glasstake neu.</value>
   </data>
+  <!--Cursor (A4)-->
+  <data name="CursorSection" xml:space="preserve">
+    <value>MAUSZEIGER</value>
+  </data>
+  <data name="CursorHint" xml:space="preserve">
+    <value>Ein größerer Mauszeiger, der zu jedem Klick gleitet, mit einem Effekt dort, wo er klickt. Wird beim Exportieren gezeichnet; die Aufnahme bleibt, wie sie gefilmt wurde.</value>
+  </data>
+  <data name="CursorOn" xml:space="preserve">
+    <value>Schöner Mauszeiger</value>
+  </data>
+  <data name="CursorScale" xml:space="preserve">
+    <value>Größe</value>
+  </data>
+  <data name="CursorScaleValue" xml:space="preserve">
+    <value>{0}×</value>
+  </data>
+  <data name="CursorSmoothing" xml:space="preserve">
+    <value>Glättung</value>
+  </data>
+  <data name="CursorEffect" xml:space="preserve">
+    <value>Klick-Effekt</value>
+  </data>
+  <data name="CursorEffectRipple" xml:space="preserve">
+    <value>Welle</value>
+  </data>
+  <data name="CursorEffectRing" xml:space="preserve">
+    <value>Ring</value>
+  </data>
+  <data name="CursorEffectNone" xml:space="preserve">
+    <value>Keiner</value>
+  </data>
+  <data name="CursorOnlyThis" xml:space="preserve">
+    <value>Nur für dieses Video</value>
+  </data>
+  <data name="CursorSavedShotList" xml:space="preserve">
+    <value>Gespeichert mit der Shot-Liste „{0}“: Jeder Nachdreh bekommt diesen Mauszeiger.</value>
+  </data>
+  <data name="CursorSavedRecording" xml:space="preserve">
+    <value>Gespeichert mit dieser Aufnahme und allen ihren Bearbeitungen.</value>
+  </data>
+  <data name="CursorSavedOverride" xml:space="preserve">
+    <value>Nur für dieses Video gespeichert; die anderen behalten ihren Mauszeiger.</value>
+  </data>
+  <data name="CursorFromClicks" xml:space="preserve">
+    <value>Der Mauszeiger gleitet zu den {0} Klicks der Aufnahme.</value>
+  </data>
+  <data name="CursorFromTrack" xml:space="preserve">
+    <value>Der Mauszeiger folgt dem aufgezeichneten Weg.</value>
+  </data>
+  <data name="CursorNoPositions" xml:space="preserve">
+    <value>Diese Aufnahme hat keine Mauszeiger-Positionen. Nimm mit eingeschalteter Mauszeiger-Spur auf, damit hier einer erscheint.</value>
+  </data>
+  <data name="CursorSaveFailed" xml:space="preserve">
+    <value>Der Mauszeiger ließ sich nicht speichern</value>
+  </data>
 </root>

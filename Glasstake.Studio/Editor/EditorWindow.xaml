@@ -517,6 +517,39 @@
                             <TextBlock x:Name="LookWhereText" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,10,0,0"/>
                         </StackPanel>
 
+                        <!--Cursor (A4): a presentable cursor gliding to the clicks, click effect; kept in cursor.json, painted on export.-->
+                        <StackPanel x:Name="CursorPanel" Style="{StaticResource Panel}">
+                            <TextBlock Text="{x:Static l:Strings.CursorSection}" Style="{StaticResource Section}"/>
+                            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,10" Text="{x:Static l:Strings.CursorHint}"/>
+                            <ui:ToggleSwitch x:Name="CursorSwitch" Content="{x:Static l:Strings.CursorOn}" Checked="Cursor_Changed" Unchecked="Cursor_Changed"/>
+                            <StackPanel x:Name="CursorControls" Margin="0,12,0,0">
+                                <Border CornerRadius="6" ClipToBounds="True" Margin="0,0,0,12" HorizontalAlignment="Center">
+                                    <Image x:Name="CursorPreviewImage" MaxHeight="180" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                </Border>
+                                <Grid Margin="0,0,0,0">
+                                    <TextBlock Text="{x:Static l:Strings.CursorScale}" Style="{StaticResource Key}"/>
+                                    <TextBlock x:Name="CursorScaleValue" Style="{StaticResource Value}"/>
+                                </Grid>
+                                <Slider x:Name="CursorScaleSlider" Minimum="1" Maximum="4" Value="1.5" TickFrequency="0.25" IsSnapToTickEnabled="True" ValueChanged="Cursor_Changed"/>
+                                <Grid Margin="0,10,0,0">
+                                    <TextBlock Text="{x:Static l:Strings.CursorSmoothing}" Style="{StaticResource Key}"/>
+                                    <TextBlock x:Name="CursorSmoothingValue" Style="{StaticResource Value}"/>
+                                </Grid>
+                                <Slider x:Name="CursorSmoothingSlider" Minimum="0" Maximum="100" Value="50" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="Cursor_Changed"/>
+                                <Grid Margin="0,10,0,4">
+                                    <TextBlock Text="{x:Static l:Strings.CursorEffect}" Style="{StaticResource Key}"/>
+                                </Grid>
+                                <ComboBox x:Name="CursorEffectBox" HorizontalAlignment="Stretch" SelectionChanged="Cursor_Changed">
+                                    <ComboBoxItem Content="{x:Static l:Strings.CursorEffectRipple}" Tag="ripple" IsSelected="True"/>
+                                    <ComboBoxItem Content="{x:Static l:Strings.CursorEffectRing}" Tag="ring"/>
+                                    <ComboBoxItem Content="{x:Static l:Strings.CursorEffectNone}" Tag="none"/>
+                                </ComboBox>
+                            </StackPanel>
+                            <CheckBox x:Name="CursorOnlyThisCheck" Margin="0,10,0,0" Content="{x:Static l:Strings.CursorOnlyThis}" Checked="CursorOnlyThis_Changed" Unchecked="CursorOnlyThis_Changed"/>
+                            <TextBlock x:Name="CursorSourceText" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                            <TextBlock x:Name="CursorWhereText" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+
                         <!--Changes-->
                         <StackPanel Style="{StaticResource Panel}">
                             <TextBlock Text="{x:Static l:Strings.InspectorChanges}" Style="{StaticResource Section}"/>

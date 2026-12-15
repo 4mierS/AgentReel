@@ -57,6 +57,20 @@ public static class RecordingExport
 
         IFramePainter? painter = style == null ? null : new StyleRenderer(style);
 
+        #region Cursor (A4)
+
+        //The presentable cursor (cursor.json) paints on the frames as filmed, first in the chain: a zoom then magnifies it
+        //with the content, and the look puts it inside the window. Frames are split where it moves.
+        var cursorStep = settings.Format == ExportFormat.Mp4 ? 1000 / Math.Clamp(settings.Fps ?? defaults.Mp4Framerate, 1, 120) : settings.Fps is { } cursorFps ? 1000 / Math.Clamp(cursorFps, 1, 100) : 40;
+
+        if (Cursor.CursorStage.For(recording, frames, Math.Max(cursorStep, 10)) is { } cursor)
+        {
+            frames = cursor.Frames;
+            painter = cursor.Painter.Then(painter);
+        }
+
+        #endregion
+
         return new ExportRequest(frames, width, height, settings.Format, outputPath)
         {
             Painter = painter.Then(settings.Painter),
