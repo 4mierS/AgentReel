@@ -215,7 +215,7 @@ public sealed class ZoomTests : IDisposable
         painter.Paint(source, 4, 4, second);
 
         Assert.Equal(source, first);
-        Assert.Equal(source[0] & 0xFF, 0u);
+        Assert.Equal(0u, source[0] & 0xFF);
         Assert.Equal(10u, second[0] & 0xFF);
         Assert.Equal(15u, second[15] & 0xFF);
     }

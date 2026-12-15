@@ -62,10 +62,12 @@ public class ZoomReshootTests
             //The zoom of each take holds on its own Export button.
             var before = ZoomPlan.For(v1.Recording, null, null, store);
             var after = ZoomPlan.For(result.Version, null, null, store);
-            var holdV1 = Middle(v1.Take, exportV1);
-            var viewV1 = before.ViewAt(holdV1)!.Value;
-            var range = Takes.InRecording(result.Version, result.Film.Recording, exportV2.StartMs + 400, exportV2.EndMs)!.Value;
-            var viewV2 = after.ViewAt((range.StartMs + range.EndMs) / 2.0)!.Value;
+            //Sampled at the end of each hold (from the Export step to the end of save), after the 300 ms ease in.
+            var spanV1 = Assert.Single(before.Spans);
+            var spanV2 = Assert.Single(after.Spans);
+            Assert.True(spanV1.EndMs - spanV1.StartMs > 300 && spanV2.EndMs - spanV2.StartMs > 300, $"Holds too short: {spanV1}, {spanV2}.");
+            var viewV1 = before.ViewAt(spanV1.EndMs - 1)!.Value;
+            var viewV2 = after.ViewAt(spanV2.EndMs - 1)!.Value;
 
             Assert.True(Contains(viewV1, exportV1.Element.Value), $"v1 view {viewV1} does not show the button at {exportV1.Element}.");
             Assert.True(Contains(viewV2, exportV2.Element.Value), $"v2 view {viewV2} does not show the button at {exportV2.Element}.");
@@ -93,8 +95,6 @@ public class ZoomReshootTests
             }
         }
     }
-
-    private static int Middle(ShotTake take, TakeStep step) => step.StartMs + 400 + (take.Find("save")!.EndMs - step.StartMs - 400) / 2;
 
     private static bool Contains(ZoomRect view, Box element) =>
         element.X >= view.X - 0.5 && element.Y >= view.Y - 0.5 && element.X + element.Width <= view.Right + 0.5 && element.Y + element.Height <= view.Bottom + 0.5;
