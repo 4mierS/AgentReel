@@ -190,7 +190,7 @@ public sealed class OverlayStyleTests : IDisposable
     {
         var white = Render(Overlay.Caption("Shadow", CaptionPosition.Center, new OverlayStyle(TextColor: "#FF0000", Backdrop: CaptionBackdrop.Shadow)), 0xFFFFFFFF);
         var none = Render(Overlay.Caption("Nothing", CaptionPosition.Center, new OverlayStyle(TextColor: "#FF0000", Backdrop: CaptionBackdrop.None)), 0xFFFFFFFF);
-        var boxed = Render(Overlay.Caption("Box", CaptionPosition.Center, new OverlayStyle(TextColor: "#FF0000")), 0xFFFFFFFF);
+        var boxed = Render(Overlay.Caption("Shadow", CaptionPosition.Center, new OverlayStyle(TextColor: "#FF0000")), 0xFFFFFFFF);
 
         //Gray (shadow) pixels: some with a shadow, none without one; the default box darkens a whole block.
         Assert.Contains(white, IsGray);
