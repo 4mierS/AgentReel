@@ -102,7 +102,7 @@ public sealed class ShotTools(RecordingSession session, ILogger<ShotTools> logge
     /// </summary>
     internal static void Remember(ShotTake take, AnchoredEdit edit)
     {
-        var folder = new ShotListStore().FolderOf(take.ShotList);
+        var folder = take.FolderIn();
         ShotEdits.Load(folder).Add(edit).Save(folder);
     }
 

@@ -14,9 +14,20 @@ namespace Glasstake.Editing.Shots;
 /// <param name="Region">The filmed screen area in physical screen pixels (left, top, width, height).</param>
 /// <param name="Failure">Set when filming stopped at a failed step: which step and why, in a sentence. A failed take is
 /// kept (to look at), but guides, re-shoots and publishing do not treat it as a good take.</param>
-public sealed record ShotTake(string ShotList, DateTime Filmed, Box Region, IReadOnlyList<TakeStep> Steps, string? Failure = null)
+/// <param name="ShotListFolder">The full path of the shot list folder the take was filmed from (the folder the CLI or
+/// MCP server was given, which may be outside the shot list store, e.g. a docs repository). Its edits.json, style.json,
+/// cursor.json and brand are read from there (<see cref="FolderIn"/>). Null for takes filmed before it was recorded.</param>
+public sealed record ShotTake(string ShotList, DateTime Filmed, Box Region, IReadOnlyList<TakeStep> Steps, string? Failure = null, string? ShotListFolder = null)
 {
     public const string FileName = "shots.json";
+
+    /// <summary>
+    /// The folder of the take's shot list: the folder it was filmed from while that folder still exists, else the
+    /// shot list of the same name in <paramref name="store"/> (default: the user's shot list store). Throws
+    /// <see cref="ArgumentException"/> when the name is no valid shot list name and no folder was recorded.
+    /// </summary>
+    public string FolderIn(ShotListStore? store = null) =>
+        ShotListFolder is { Length: > 0 } folder && Directory.Exists(folder) ? folder : (store ?? new ShotListStore()).FolderOf(ShotList);
 
     public TakeStep? Find(string stepId) => Steps.FirstOrDefault(f => string.Equals(f.StepId, stepId, StringComparison.Ordinal));
 

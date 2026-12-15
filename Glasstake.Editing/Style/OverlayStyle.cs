@@ -157,17 +157,34 @@ public sealed record OverlayStyle(
 
     private static string? Normalize(string? value, string name) => value == null ? null : Hex(ParseColor(value, name));
 
-    // Resolved values, each with Glasstake's default.
+    // Resolved values, each with Glasstake's default. Computed, never stored: brand files, edits.json and the MCP
+    // answers hold only the values above (FIX1; a WPF Color is no JSON value for anyone).
 
+    [JsonIgnore]
     public string FontOrDefault => string.IsNullOrWhiteSpace(Font) ? DefaultFont : Font;
 
+    [JsonIgnore]
     public Color TextColorOrDefault => TextColor == null ? DefaultTextColor : ParseColor(TextColor);
 
+    [JsonIgnore]
     public Color BoxColorOrDefault => BoxColor == null ? DefaultBoxColor : ParseColor(BoxColor);
 
+    [JsonIgnore]
     public Color ColorOrDefault => Color == null ? DefaultColor : ParseColor(Color);
 
+    [JsonIgnore]
     public CaptionBackdrop BackdropOrDefault => Backdrop ?? CaptionBackdrop.Box;
+
+    /// <summary>
+    /// The overlay values in effect with Glasstake's defaults filled in, as plain text for the agent and logs:
+    /// <c>font Segoe UI, textColor #FFFFFF, boxColor #B4000000, backdrop box, color #E5484D, dim 0.5, fade 0/0 ms</c>.
+    /// Sizes that depend on the frame height (fontSize, thickness) say "auto" when not set.
+    /// </summary>
+    public string DescribeEffective() => string.Create(CultureInfo.InvariantCulture,
+        $"font {FontOrDefault}, fontSize {(FontSize is { } size ? size.ToString("0.##", CultureInfo.InvariantCulture) : "auto")}, " +
+        $"textColor {Hex(TextColorOrDefault)}, boxColor {Hex(BoxColorOrDefault)}, backdrop {BackdropOrDefault.ToString().ToLowerInvariant()}, " +
+        $"color {Hex(ColorOrDefault)}, thickness {(Thickness is { } thickness ? thickness.ToString("0.##", CultureInfo.InvariantCulture) : "auto")}, " +
+        $"dim {(Dim ?? DefaultDim).ToString("0.##", CultureInfo.InvariantCulture)}, fade {FadeInMs ?? 0}/{FadeOutMs ?? 0} ms");
 
     public static double DefaultFontSize(int height) => Math.Max(12, height / 22.0);
 

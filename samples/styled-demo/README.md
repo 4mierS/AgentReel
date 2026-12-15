@@ -11,10 +11,14 @@ The files behind `.github/workflows/styled-demo.yml`: one fully styled video of 
 | `cursor.json` | The own cursor (A4): on, scale 1.8, smoothing 60, ripple in #F59E0B. |
 | `brands/glasstake-demo.json` | The brand (A3), found through `GLASSTAKE_BRANDS`: a gradient look (16:9, padding, corners, shadow) and the overlay defaults (font, size, colors, box, accent color, dim, fades). |
 | `glasstake.json` | The registry for `glasstake check --reshoot` and `glasstake approve`. |
+| `check-styling.ps1` | The workflow's check that a version's styling came from the docs folder (reads `<label>/facts.json`). |
 | `DemoReport/` | A small console tool (not in `Glasstake.sln`) that paints stills exactly as the export does, writes facts per version, `summary.md` and `contact-sheet.png`, and calls `get_style`/`get_cursor`/`list_zooms` over MCP stdio. |
 
-The workflow copies the shot list files to `GLASSTAKE_SHOTLISTS/styled-demo` (scratch): the look, cursor and zooms of a
-filmed video are looked up with its shot list by name, so the shot list folder must sit in the shot list store.
+The workflow copies the shot list files into a "docs repository" folder (`docs-repo/docs/videos/styled-demo` in its
+scratch output), outside the shot list store, as a customer's docs repository would hold them; `GLASSTAKE_SHOTLISTS`
+points at an empty folder. A take remembers the shot list folder it was filmed from (`shots.json`, `shotListFolder`),
+so the look, cursor, brand overlays and zooms are read from there (FIX1). `check-styling.ps1` checks each version's
+facts for it, and the workflow checks that the MCP answers name that folder and hold no computed values.
 
 All of these files are what the MCP tools and Studio panels write (`add_caption`, `add_highlight`, `add_arrow`,
 `add_badge`, `add_zoom` after review, `set_style`, `set_cursor`); here they are written by hand so CI needs no review

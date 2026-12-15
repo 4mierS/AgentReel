@@ -19,6 +19,15 @@ public class CliTests
         Assert.Equal((10, 250), (options.Film("x").Framerate, options.Film("x").StepDelayMs));
     }
 
+    [Fact]
+    public void Film_and_reshoot_pass_the_given_shot_list_folder_on_to_the_take()
+    {
+        //FIX1: film, reshoot and check --reshoot film with the folder they were given (outside the shot list store,
+        //e.g. a docs repository); the take remembers it, so its look, cursor, brand and zooms are read from there.
+        var folder = Path.GetFullPath(Path.Combine("docs", "videos", "invoice-export"));
+        Assert.Equal(folder, Options.Parse([]).Film(folder).ShotListFolder);
+    }
+
     [Theory]
     [InlineData("--fps", "0")]
     [InlineData("--fps", "ten")]

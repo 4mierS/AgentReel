@@ -144,9 +144,23 @@ public sealed record ShotEdits(IReadOnlyList<AnchoredEdit> Edits)
         if (added.Count == 0)
             return;
 
-        var folder = (store ?? new ShotListStore()).FolderOf(shotList);
-        new ShotEdits([.. Load(folder).Edits, .. added]).Save(folder);
+        AddTo((store ?? new ShotListStore()).FolderOf(shotList), added);
     }
+
+    /// <summary>
+    /// Adds <paramref name="edits"/> to the edits.json of the shot list <paramref name="take"/> was filmed from (its
+    /// folder, also outside the store; see <see cref="ShotTake.FolderIn"/>).
+    /// </summary>
+    public static void Remember(ShotTake take, IEnumerable<AnchoredEdit> edits, ShotListStore? store = null)
+    {
+        var added = edits.ToList();
+
+        if (added.Count > 0)
+            AddTo(take.FolderIn(store), added);
+    }
+
+    private static void AddTo(string folder, IReadOnlyList<AnchoredEdit> added) =>
+        new ShotEdits([.. Load(folder).Edits, .. added]).Save(folder);
 }
 
 /// <summary>

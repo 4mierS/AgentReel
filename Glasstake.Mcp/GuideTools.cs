@@ -42,8 +42,8 @@ public sealed class GuideTools(RecordingSession session, ILogger<GuideTools> log
             throw new McpException("captions must be one of: complement, replace.");
 
         var (recording, take, sources) = Take(name, recordingId);
-        var folder = _store.FolderOf(take.ShotList);
-        var list = LoadList(take.ShotList);
+        var folder = take.FolderIn(_store);
+        var list = LoadList(take.ShotList, folder);
 
         ShotEdits edits;
         string? goal;
@@ -133,11 +133,12 @@ public sealed class GuideTools(RecordingSession session, ILogger<GuideTools> log
         return (recording, take, edit.Sources);
     }
 
-    private ShotList LoadList(string name)
+    private static ShotList LoadList(string name, string folder)
     {
         try
         {
-            return _store.Load(name);
+            //The folder the take was filmed from (FIX1), which may be outside the shot list store.
+            return ShotList.Load(folder);
         }
         catch (Exception ex) when (ex is ArgumentException or FileNotFoundException or DirectoryNotFoundException or InvalidDataException or JsonException)
         {

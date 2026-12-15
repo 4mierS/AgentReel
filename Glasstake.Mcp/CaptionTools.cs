@@ -64,7 +64,7 @@ public sealed class CaptionTools(RecordingSession session, ILogger<CaptionTools>
             throw new McpException("summary must not be empty.");
 
         var (take, shots) = ShotTools.TakeOf(project);
-        var (list, folder) = Load(store, shots.ShotList);
+        var (list, folder) = Load(store, shots);
         var edits = ShotEdits.Load(folder);
         CaptionProposal proposal;
 
@@ -111,13 +111,28 @@ public sealed class CaptionTools(RecordingSession session, ILogger<CaptionTools>
             return rejected;
         }
 
-        var (list, folder) = Load(store, proposal.ShotList);
+        //The take the review was made on knows its shot list folder (also outside the store); else by name.
+        var take = Recording.Load(reviewFolder) is { } review && Takes.Of(review) is { } found && string.Equals(found.Take.ShotList, proposal.ShotList, StringComparison.Ordinal) ? found.Take : null;
+        var (list, folder) = take != null ? Load(store, take) : Load(store, proposal.ShotList);
         proposal.ApplyTo(ShotEdits.Load(folder)).Save(folder);
         proposal.ApplyTo(list).Save(folder);
 
         var applied = proposal with { State = ProposalState.Applied, Decided = DateTime.Now };
         applied.Save(reviewFolder);
         return applied;
+    }
+
+    private static (ShotList List, string Folder) Load(ShotListStore store, ShotTake take)
+    {
+        try
+        {
+            var folder = take.FolderIn(store);
+            return (ShotList.Load(folder), folder);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or InvalidDataException or JsonException or ArgumentException)
+        {
+            throw new McpException($"The shot list \"{take.ShotList}\" cannot be read: {ex.Message}");
+        }
     }
 
     private static (ShotList List, string Folder) Load(ShotListStore store, string name)

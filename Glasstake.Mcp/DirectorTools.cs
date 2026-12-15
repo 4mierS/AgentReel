@@ -99,15 +99,15 @@ public sealed class DirectorTools(RecordingSession session, ILogger<DirectorTool
 
         var project = session.Get(recordingId);
         var (original, take) = ShotTools.TakeOf(project);
-        var folder = _store.FolderOf(take.ShotList);
+        var folder = take.FolderIn(_store);
 
         ShotList list;
 
         try
         {
-            list = _store.Load(take.ShotList);
+            list = ShotList.Load(folder);
         }
-        catch (Exception ex) when (ex is FileNotFoundException or InvalidDataException or JsonException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or InvalidDataException or JsonException)
         {
             throw new McpException($"The shot list \"{take.ShotList}\" of this take cannot be read: {ex.Message}");
         }
