@@ -107,7 +107,7 @@ dotnet test Glasstake.Mcp.Tests -c Release --no-build   # likewise Capture/Expor
   drift against `--v2` → reshoot with anchored edits → uploads report and MP4s. First run 39839847094 (2026-10-22)
   green: drift 3 unchanged/1 moved/1 changed/1 missing, 3 of 4 edits carried over, real pixels in the crops.
 
-## Status (2026-12-14)
+## Status (2026-12-15)
 
 Done (all merged and pushed):
 - MCP server, capture, own project model and storage, own export (no FFmpeg), Studio review window, session window,
@@ -204,6 +204,14 @@ Done (all merged and pushed):
   9 of 9 videos play end to end on both releases and are unchanged against the same release, no "[Administrator]"
   titles; Notepad++ dark mode and KeePassXC new entry work (P25, P19 resolved). Open: P18/P27/P30 popup items listed
   twice in inspect, P29 `generated` mask lands on the page group instead of the password field, P31 script retry.
+- Wave 9, package A editor control (2026-12-15, PRs #47–#50): A2 zoom and pan anchored to steps (`AnchorKind.Zoom`,
+  `Glasstake.Editing/Zoom/`, manual `zooms.json` for hand recordings, follows the moved element on reshoot, MCP
+  `add_zoom`/`remove_zoom`/`list_zooms` through review, Studio ZOOM panel); A3 overlay style and brand (caption
+  font/size/color/box/shadow/free position, highlight color/stroke/dim, arrows and number badges, fade; brand files via
+  `GLASSTAKE_BRANDS`, per-video overrides; Studio panels, drag to move); A4 cursor (own cursor drawn at export, eased
+  glide to clicks, ripple; `cursor.json` + per-video override, MCP `get_cursor`/`set_cursor`, Studio CURSOR panel, off
+  unless set); export chain cursor → zoom → look; P9x inspect leftovers (P29–P31). Studio screenshots EN/DE in the
+  Build artifact "screenshots". Never checked: mouse gestures by hand, a real export with a brand, new tools over stdio.
 - CI rule (Amir): sessions do not push or dispatch while iterating; one push and one demo run at the end.
 
 Known limits: real keyboard input during a run lands in the app (re-shoot in a VM/CI); a step whose element is in a
