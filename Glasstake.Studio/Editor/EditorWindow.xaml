@@ -375,6 +375,9 @@
                             </ui:Button>
                         </StackPanel>
 
+                        <!--Overlay style (A3): filled in EditorWindow.Overlay.cs.-->
+                        <StackPanel x:Name="OverlayStylePanel" Style="{StaticResource Panel}" Visibility="Collapsed" Loaded="OverlayStylePanel_Loaded"/>
+
                         <!--Anchor: for a filmed shot list, the step an overlay belongs to. Saved with the shot list, so a re-shoot keeps it.-->
                         <StackPanel x:Name="AnchorPanel" Style="{StaticResource Panel}" Visibility="Collapsed">
                             <TextBlock Text="{x:Static l:Strings.InspectorStep}" Style="{StaticResource Section}"/>
@@ -417,6 +420,7 @@
                                     </StackPanel>
                                 </ui:Button>
                             </UniformGrid>
+                            <UniformGrid x:Name="StepMarkButtons" Columns="2" Loaded="MarkButtons_Loaded"/>
                         </StackPanel>
 
                         <!--Selection-->
@@ -451,6 +455,7 @@
                                     </StackPanel>
                                 </ui:Button>
                             </UniformGrid>
+                            <UniformGrid x:Name="SelectionMarkButtons" Columns="2" Loaded="MarkButtons_Loaded"/>
                         </StackPanel>
 
                         <!--Shorten: the optimize tool by hand.-->
@@ -516,6 +521,9 @@
                             </StackPanel>
                             <TextBlock x:Name="LookWhereText" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,10,0,0"/>
                         </StackPanel>
+
+                        <!--Brand (A3): filled in EditorWindow.Overlay.cs.-->
+                        <StackPanel x:Name="BrandPanel" Style="{StaticResource Panel}" Loaded="BrandPanel_Loaded"/>
 
                         <!--Changes-->
                         <StackPanel Style="{StaticResource Panel}">

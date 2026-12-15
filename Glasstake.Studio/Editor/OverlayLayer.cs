@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using Glasstake.Editing;
+using Glasstake.Editing.Style;
 
 namespace Glasstake.Studio.Editor;
 
@@ -10,6 +11,7 @@ namespace Glasstake.Studio.Editor;
 /// saved frames, so the preview is exact. Sized in pixels of the recording (the stage scales it).
 /// Drag on the picture to draw a highlight (Shift+drag: a redaction), drag a highlight or redaction to move it, drag a
 /// corner of the selected one to resize it. The element of the picked step shows as a dashed outline.
+/// Drag a caption to put it anywhere (free position), drag the round handle of the selected arrow to move its tail.
 /// </summary>
 public sealed class OverlayLayer : FrameworkElement
 {
@@ -21,7 +23,11 @@ public sealed class OverlayLayer : FrameworkElement
     private Guid? _selected;
     private Rect? _element;
 
-    private enum Drag { None, Draw, Move, Resize }
+    private enum Drag { None, Draw, Move, Resize, Caption, Tail }
+
+    private OverlayItem? _positioned;
+    private Point _positionOffset;
+    private Point? _position2;
 
     private Drag _drag;
     private bool _drawRedaction;
@@ -48,6 +54,26 @@ public sealed class OverlayLayer : FrameworkElement
     public event Action<OverlayItem, Rect>? AreaChanged;
 
     public event Action<Guid?>? OverlayClicked;
+
+    /// <summary>
+    /// A caption was dragged to a new place, or an arrow's tail: the new point as fractions of the frame (0 to 1).
+    /// </summary>
+    public event Action<OverlayItem, Point>? PositionChanged;
+
+    /// <summary>
+    /// The brand's overlay style, under each overlay's own (as on export).
+    /// </summary>
+    public OverlayStyle? Defaults
+    {
+        get => _defaults;
+        set
+        {
+            _defaults = value;
+            InvalidateVisual();
+        }
+    }
+
+    private OverlayStyle? _defaults;
 
     public void SetContent(IReadOnlyList<PlacedOverlay> overlays, double position, Guid? selected)
     {
@@ -113,6 +139,8 @@ public sealed class OverlayLayer : FrameworkElement
         {
             if (item is IAreaOverlay area && area.Id == _grabbed?.Id && _current is { } moving)
                 Draw(dc, area.WithBounds(moving));
+            else if (item.Id == _positioned?.Id && _position2 is { } moved)
+                Draw(dc, Positioned(item, moved));
             else
                 Draw(dc, item);
         }
@@ -137,6 +165,20 @@ public sealed class OverlayLayer : FrameworkElement
 
             foreach (var corner in Corners(Inflate(bounds, scale / 2)))
                 dc.DrawRoundedRectangle(Brushes.White, new Pen(new SolidColorBrush(Color.FromRgb(0x8B, 0x5C, 0xF6)), scale / 6), new Rect(corner.X - scale / 2, corner.Y - scale / 2, scale, scale), scale / 4, scale / 4);
+
+            //The tail of a selected arrow: a round handle.
+            if (selected is ArrowItem arrow)
+            {
+                var tail = _positioned?.Id == arrow.Id && _position2 is { } moved ? Pixels(moved) : TailOf(arrow);
+                dc.DrawEllipse(Brushes.White, new Pen(new SolidColorBrush(Color.FromRgb(0x8B, 0x5C, 0xF6)), scale / 6), tail, scale * 0.6, scale * 0.6);
+            }
+        }
+
+        //A selected caption gets a dashed frame, so it is clear it can be dragged.
+        if (items.OfType<CaptionItem>().FirstOrDefault(f => f.Id == _selected) is { Text.Length: > 0 } caption)
+        {
+            var shown = _positioned?.Id == caption.Id && _position2 is { } moved ? (CaptionItem)Positioned(caption, moved) : caption;
+            dc.DrawRectangle(null, new Pen(Brushes.White, Math.Max(1, scale / 6)) { DashStyle = DashStyles.Dash }, Inflate(CaptionBox(shown), scale / 3));
         }
     }
 
@@ -146,8 +188,31 @@ public sealed class OverlayLayer : FrameworkElement
         if (item is CaptionItem { Text: var text } && string.IsNullOrWhiteSpace(text))
             return;
 
-        item.Drawing(PixelWidth, PixelHeight)(dc, PixelWidth, PixelHeight);
+        item.Drawing(PixelWidth, PixelHeight, Defaults)(dc, PixelWidth, PixelHeight);
     }
+
+    private Rect CaptionBox(CaptionItem caption) =>
+        Overlay.CaptionBounds(caption.Text, caption.Position, OverlayStyle.Merge(caption.Style, Defaults), PixelWidth, PixelHeight);
+
+    private Point TailOf(ArrowItem arrow)
+    {
+        var style = OverlayStyle.Merge(arrow.Style, Defaults) ?? OverlayStyle.Empty;
+        return OverlayItems.Tail(style, PixelWidth, PixelHeight) ?? Overlay.DefaultTail(arrow.Bounds, PixelWidth, PixelHeight);
+    }
+
+    private Point Pixels(Point fraction) => new(fraction.X * PixelWidth, fraction.Y * PixelHeight);
+
+    private Point Fraction(Point pixels) => new(Math.Round(Math.Clamp(pixels.X / PixelWidth, 0, 1), 4), Math.Round(Math.Clamp(pixels.Y / PixelHeight, 0, 1), 4));
+
+    /// <summary>
+    /// The item with its free position (caption center, arrow tail) at <paramref name="fraction"/>.
+    /// </summary>
+    private static OverlayItem Positioned(OverlayItem item, Point fraction) => item switch
+    {
+        CaptionItem caption => caption with { Style = (caption.Style ?? OverlayStyle.Empty) with { X = fraction.X, Y = fraction.Y } },
+        ArrowItem arrow => arrow with { Style = (arrow.Style ?? OverlayStyle.Empty) with { X = fraction.X, Y = fraction.Y } },
+        _ => item
+    };
 
     private double HandleSize => Math.Max(8, PixelHeight / 70.0);
 
@@ -160,6 +225,18 @@ public sealed class OverlayLayer : FrameworkElement
         var point = e.GetPosition(this);
         _down = point;
         var areas = ActiveAreas();
+
+        //The tail handle of the selected arrow.
+        if (areas.FirstOrDefault(f => f.Id == _selected) is ArrowItem arrow && (TailOf(arrow) - point).Length <= HandleSize * 1.5)
+        {
+            _positioned = arrow;
+            _positionOffset = new Point(0, 0);
+            _position2 = Fraction(point);
+            _drag = Drag.Tail;
+            CaptureMouse();
+            e.Handled = true;
+            return;
+        }
 
         //A corner of the selected area resizes it.
         if (areas.FirstOrDefault(f => f.Id == _selected) is { } selected)
@@ -186,6 +263,20 @@ public sealed class OverlayLayer : FrameworkElement
             return;
         }
 
+        //A caption: drag it anywhere.
+        if (Active().Select(s => _replacement?.Id == s.Item.Id ? _replacement : s.Item).OfType<CaptionItem>().Where(w => !string.IsNullOrWhiteSpace(w.Text)).LastOrDefault(f => CaptionBox(f).Contains(point)) is { } caption)
+        {
+            OverlayClicked?.Invoke(caption.Id);
+            var box = CaptionBox(caption);
+            _positioned = caption;
+            _positionOffset = new Point(box.X + box.Width / 2 - point.X, box.Y + box.Height / 2 - point.Y);
+            _position2 = null;
+            _drag = Drag.Caption;
+            CaptureMouse();
+            e.Handled = true;
+            return;
+        }
+
         _drag = Drag.Draw;
         _drawRedaction = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         _current = null;
@@ -208,7 +299,8 @@ public sealed class OverlayLayer : FrameworkElement
 
         if (!IsMouseCaptured)
         {
-            var over = ActiveAreas().Any(a => a.Bounds.Contains(point));
+            var over = ActiveAreas().Any(a => a.Bounds.Contains(point))
+                       || Active().Select(s => s.Item).OfType<CaptionItem>().Any(a => !string.IsNullOrWhiteSpace(a.Text) && CaptionBox(a).Contains(point));
             Cursor = over ? Cursors.SizeAll : Cursors.Cross;
             return;
         }
@@ -232,6 +324,14 @@ public sealed class OverlayLayer : FrameworkElement
                 var opposite = Corners(_original)[(_corner + 2) % 4];
                 _current = new Rect(opposite, point);
                 break;
+
+            case Drag.Caption or Drag.Tail:
+                //A small wiggle on a click does not move a caption.
+                if (_drag == Drag.Caption && _position2 == null && (point - _down).Length < 4)
+                    return;
+
+                _position2 = Fraction(new Point(point.X + _positionOffset.X, point.Y + _positionOffset.Y));
+                break;
         }
 
         InvalidateVisual();
@@ -247,9 +347,14 @@ public sealed class OverlayLayer : FrameworkElement
         var current = _current;
         var grabbed = _grabbed;
 
+        var positioned = _positioned;
+        var position = _position2;
+
         _drag = Drag.None;
         _current = null;
         _grabbed = null;
+        _positioned = null;
+        _position2 = null;
 
         switch (drag)
         {
@@ -263,6 +368,10 @@ public sealed class OverlayLayer : FrameworkElement
 
             case Drag.Move or Drag.Resize when grabbed is OverlayItem item && current is { Width: >= MinSize, Height: >= MinSize } changed && changed != _original:
                 AreaChanged?.Invoke(item, Round(changed));
+                break;
+
+            case Drag.Caption or Drag.Tail when positioned != null && position is { } moved:
+                PositionChanged?.Invoke(positioned, moved);
                 break;
         }
 

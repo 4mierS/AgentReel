@@ -997,4 +997,143 @@
     <value>Glasstake.Mcp.exe was not found next to Studio ({0}). Reinstall Glasstake.</value>
     <comment>{0}: expected path</comment>
   </data>
+  <!--A3: overlay style and brand.-->
+  <data name="OverlayStyleSection" xml:space="preserve">
+    <value>STYLE</value>
+  </data>
+  <data name="OverlayArrow" xml:space="preserve">
+    <value>ARROW</value>
+  </data>
+  <data name="OverlayBadge" xml:space="preserve">
+    <value>NUMBER BADGE</value>
+  </data>
+  <data name="OverlayAddArrow" xml:space="preserve">
+    <value>Arrow</value>
+  </data>
+  <data name="OverlayAddBadge" xml:space="preserve">
+    <value>Number</value>
+  </data>
+  <data name="OverlayAddArrowTip" xml:space="preserve">
+    <value>Add an arrow that points at the step's element (or at the middle of the picture).</value>
+  </data>
+  <data name="OverlayAddBadgeTip" xml:space="preserve">
+    <value>Add a number badge on the step's element (or in the middle of the picture).</value>
+  </data>
+  <data name="OverlayFont" xml:space="preserve">
+    <value>Font</value>
+  </data>
+  <data name="OverlaySize" xml:space="preserve">
+    <value>Size</value>
+  </data>
+  <data name="OverlayAuto" xml:space="preserve">
+    <value>Auto</value>
+  </data>
+  <data name="OverlayFromBrand" xml:space="preserve">
+    <value>From the brand</value>
+  </data>
+  <data name="OverlayTextColor" xml:space="preserve">
+    <value>Text color</value>
+  </data>
+  <data name="OverlayBackdrop" xml:space="preserve">
+    <value>Behind the text</value>
+  </data>
+  <data name="OverlayBackdropBox" xml:space="preserve">
+    <value>Box</value>
+  </data>
+  <data name="OverlayBackdropShadow" xml:space="preserve">
+    <value>Shadow</value>
+  </data>
+  <data name="OverlayBackdropNone" xml:space="preserve">
+    <value>Nothing</value>
+  </data>
+  <data name="OverlayBoxColor" xml:space="preserve">
+    <value>Box color</value>
+  </data>
+  <data name="OverlayColor" xml:space="preserve">
+    <value>Color</value>
+  </data>
+  <data name="OverlayThickness" xml:space="preserve">
+    <value>Line</value>
+  </data>
+  <data name="OverlayDimStrength" xml:space="preserve">
+    <value>Dim strength</value>
+  </data>
+  <data name="OverlayFadeIn" xml:space="preserve">
+    <value>Fade in</value>
+  </data>
+  <data name="OverlayFadeOut" xml:space="preserve">
+    <value>Fade out</value>
+  </data>
+  <data name="OverlayOff" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="OverlayMs" xml:space="preserve">
+    <value>{0} ms</value>
+    <comment>{0}: milliseconds</comment>
+  </data>
+  <data name="OverlayPixels" xml:space="preserve">
+    <value>{0} px</value>
+    <comment>{0}: pixels</comment>
+  </data>
+  <data name="OverlayPercent" xml:space="preserve">
+    <value>{0} %</value>
+    <comment>{0}: percent</comment>
+  </data>
+  <data name="OverlayCaptionDragHint" xml:space="preserve">
+    <value>Drag the text on the picture to put it anywhere.</value>
+  </data>
+  <data name="OverlayResetPosition" xml:space="preserve">
+    <value>Reset position</value>
+  </data>
+  <data name="OverlayArrowHint" xml:space="preserve">
+    <value>Drag the frame to move the target, the round handle to move the start of the arrow.</value>
+  </data>
+  <data name="OverlayBadgeText" xml:space="preserve">
+    <value>Number or label</value>
+  </data>
+  <data name="OverlayRemoveArrow" xml:space="preserve">
+    <value>Remove arrow</value>
+  </data>
+  <data name="OverlayRemoveBadge" xml:space="preserve">
+    <value>Remove number</value>
+  </data>
+  <data name="KindArrow" xml:space="preserve">
+    <value>Arrow</value>
+  </data>
+  <data name="KindBadge" xml:space="preserve">
+    <value>Number “{0}”</value>
+    <comment>{0}: the badge's label</comment>
+  </data>
+  <data name="BrandSection" xml:space="preserve">
+    <value>BRAND</value>
+  </data>
+  <data name="BrandHint" xml:space="preserve">
+    <value>A brand keeps your colors, caption font and look for every video. What you set for this video wins.</value>
+  </data>
+  <data name="BrandNone" xml:space="preserve">
+    <value>No brand</value>
+  </data>
+  <data name="BrandAllVideos" xml:space="preserve">
+    <value>{0} (all videos)</value>
+    <comment>{0}: brand name</comment>
+  </data>
+  <data name="BrandFile" xml:space="preserve">
+    <value>File {0}</value>
+    <comment>{0}: path of a brand file</comment>
+  </data>
+  <data name="BrandNamePlaceholder" xml:space="preserve">
+    <value>Brand name</value>
+  </data>
+  <data name="BrandSave" xml:space="preserve">
+    <value>Save as brand</value>
+  </data>
+  <data name="BrandSaveTip" xml:space="preserve">
+    <value>Saves this video's look and the style of the selected caption, highlight, arrow or number as a brand. Name it “default” to use it for every video.</value>
+  </data>
+  <data name="BrandSaved" xml:space="preserve">
+    <value>Brand saved</value>
+  </data>
+  <data name="BrandFailed" xml:space="preserve">
+    <value>The brand could not be saved</value>
+  </data>
 </root>
