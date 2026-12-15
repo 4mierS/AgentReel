@@ -52,9 +52,13 @@ public static class ZoomRenderer
         var weight = new int[size];
         var scale = length / size;
 
+        //Samples stay inside the view, so nothing outside it bleeds into the edge pixels.
+        var lowest = Math.Clamp(start, 0, size - 1);
+        var highest = Math.Clamp(start + length - 1, lowest, size - 1);
+
         for (var i = 0; i < size; i++)
         {
-            var at = Math.Clamp(start + (i + 0.5) * scale - 0.5, 0, size - 1);
+            var at = Math.Clamp(start + (i + 0.5) * scale - 0.5, lowest, highest);
             var low = (int)Math.Floor(at);
             first[i] = low;
             second[i] = Math.Min(low + 1, size - 1);

@@ -357,6 +357,13 @@ public partial class EditorWindow
         _screenshotTaken = true;
         var name = Environment.GetEnvironmentVariable("GLASSTAKE_SCREENSHOT_PANEL") is { Length: > 0 } panel ? panel : nameof(ZoomPanel);
 
+        //Large enough for the stage, the timeline and the inspector next to each other.
+        WindowState = WindowState.Normal;
+        Left = 0;
+        Top = 0;
+        Width = 1600;
+        Height = 1000;
+
         //Give the frame, the timeline and the previews time to load.
         var wait = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         wait.Tick += (_, _) =>
