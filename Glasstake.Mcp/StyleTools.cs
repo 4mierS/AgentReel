@@ -126,18 +126,28 @@ public sealed class StyleTools(RecordingSession session)
             return Describe(location, null, frame, previewWidth, removed ? "Look removed: exports show the frames as filmed." : "There was no look to remove.");
         }
 
-        var style = location.Load() ?? location.NewStyle();
-
         if (brand != null)
         {
             var reference = IsNone(brand) ? Brands.NoneName : brand.Trim();
 
-            if (reference != Brands.NoneName && Brands.Load(reference, location.Folder) == null)
-                throw new McpException($"There is no brand \"{brand}\". Make one with set_style editBrand=\"{brand}\" first.");
+            try
+            {
+                if (reference != Brands.NoneName && Brands.Load(reference, location.Folder) == null)
+                    throw new McpException($"There is no brand \"{brand}\" ({Brands.PathOf(reference, location.Folder)}). Make one with set_style editBrand=\"{brand}\" first.");
 
-            //Starts from the brand's look; the values given in this call become the video's own.
-            style = (reference != Brands.NoneName && Brands.Load(reference, location.Folder)?.Look is { } look ? look : style) with { Brand = reference };
+                //With a look on, it starts over from the brand's look; else only the brand is kept (for the overlays).
+                location.UseBrand(reference);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new McpException(ex.Message);
+            }
+
+            if (!lookGiven)
+                return Describe(location, location.Load(), frame, previewWidth, $"The video uses brand \"{reference}\" now.");
         }
+
+        var style = location.Load() ?? location.NewStyle();
 
         style = Change(style, background, backgroundTo, gradientAngle, padding, cornerRadius, shadow, shadowBlur, shadowOffset, aspect);
 

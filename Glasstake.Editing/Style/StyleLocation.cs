@@ -35,7 +35,37 @@ public sealed record StyleLocation(string Folder, string? ShotList)
 
     public void Save(VideoStyle style) => style.Save(Folder);
 
-    public bool Delete() => VideoStyle.Delete(Folder);
+    /// <summary>
+    /// Switches the look off. A brand the video names stays (its overlay style still applies).
+    /// </summary>
+    public bool Delete()
+    {
+        if (VideoStyle.BrandOf(Folder) is { } brand)
+        {
+            VideoStyle.SaveBrandOnly(Folder, brand);
+            return true;
+        }
+
+        return VideoStyle.Delete(Folder);
+    }
+
+    /// <summary>
+    /// Makes the video use <paramref name="brand"/> (a name, a path to a .json, or "none"). With a look on, the look
+    /// starts over from the brand's; with the look off only the brand is kept.
+    /// </summary>
+    public void UseBrand(string brand)
+    {
+        var reference = brand.Trim();
+
+        if (Load() is not { } current)
+        {
+            VideoStyle.SaveBrandOnly(Folder, reference);
+            return;
+        }
+
+        var look = Brands.Load(reference, Folder)?.Look ?? current;
+        Save(look with { Brand = reference });
+    }
 
     /// <summary>
     /// The brand this video uses: the one its style.json names, else the user's default brand; null for none.
@@ -46,8 +76,15 @@ public sealed record StyleLocation(string Folder, string? ShotList)
     /// The look to start from when a video has none yet: the default brand's look (named in it, so later brand changes
     /// reach it), else Glasstake's default look.
     /// </summary>
-    public VideoStyle NewStyle() =>
-        Brands.Load(Brands.DefaultName) is { Look: { } look } ? look with { Brand = Brands.DefaultName } : VideoStyle.Default;
+    public VideoStyle NewStyle()
+    {
+        var reference = VideoStyle.BrandOf(Folder) ?? Brands.DefaultName;
+
+        if (Brands.Load(reference, Folder) is { Look: { } look })
+            return look with { Brand = reference };
+
+        return VideoStyle.BrandOf(Folder) is { } named ? VideoStyle.Default with { Brand = named } : VideoStyle.Default;
+    }
 
     /// <summary>
     /// The overlay defaults of the brand <paramref name="recording"/> uses; null for none (Glasstake's defaults).

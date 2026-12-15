@@ -150,6 +150,10 @@ public sealed record VideoStyle(
             if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject own)
                 return null;
 
+            //Only a brand for the overlays, the look is off (see SaveBrandOnly).
+            if (own["look"] is JsonValue on && on.TryGetValue<bool>(out var isOn) && !isOn)
+                return null;
+
             var brand = own["brand"] is JsonValue value && value.TryGetValue<string>(out var name) ? name : null;
             var look = Style.Brands.Load(brand, folder)?.Look;
 
@@ -189,6 +193,19 @@ public sealed record VideoStyle(
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Keeps only the brand in the folder's style.json: its overlay style applies, the look is off (exports show the
+    /// frames as filmed).
+    /// </summary>
+    public static void SaveBrandOnly(string folder, string brand)
+    {
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, FileName);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, new JsonObject { ["brand"] = brand.Trim(), ["look"] = false }.ToJsonString(Json));
+        File.Move(temp, path, true);
     }
 
     /// <summary>
