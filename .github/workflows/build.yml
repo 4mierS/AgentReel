@@ -40,11 +40,13 @@ jobs:
         run: dotnet test Glasstake.Publish.Tests/Glasstake.Publish.Tests.csproj -c Release --no-build --verbosity normal
 
       # Screenshots saved by desktop tests (Studio panels in English and German, cursor frames) for people to look at.
-      # Tests write them to RUNNER_TEMP/glasstake-screenshots.
+      # Tests write them to RUNNER_TEMP/glasstake-screenshots (A4) or screenshots/ at the repository root (A2).
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: screenshots
-          path: ${{ runner.temp }}/glasstake-screenshots
+          path: |
+            ${{ runner.temp }}/glasstake-screenshots
+            screenshots/
           if-no-files-found: ignore
