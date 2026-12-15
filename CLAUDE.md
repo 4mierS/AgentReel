@@ -216,6 +216,11 @@ Done (all merged and pushed):
   zoom, cursor, brand, youtube look) and re-shoots it against `--v2`: 13 of 13 edits carried over, arrow/badge/zoom
   followed Export +510 px (run 49492997888, artifact `styled-demo`). Not watched yet; `get_style` returns computed
   OverlayStyle properties (noise); look/cursor/zooms are found only for shot lists in the store.
+- FIX1 (2026-12-15, PR #54): a take remembers its shot list folder (`shots.json` `shotListFolder`, `ShotTake.FolderIn`),
+  so look, cursor, brand and zooms are found also for shot lists outside the store (docs repos, the Action);
+  `styled-demo.yml` now films from a docs-repo folder with an empty store (run 49516495731). `get_style` no longer
+  returns the computed `*OrDefault` properties. Studio paths outside the store compile but were never run.
+- Installer rebuilt from main 2026-12-15 (release run 49515097728, artifact `Glasstake-Setup-0.1.0-x64`).
 - CI rule (Amir): sessions do not push or dispatch while iterating; one push and one demo run at the end.
 
 Known limits: real keyboard input during a run lands in the app (re-shoot in a VM/CI); a step whose element is in a
