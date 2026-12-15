@@ -101,6 +101,27 @@ Source: `docs/dogfood.md` "Run 4" (F41–F57, P25–P28) and `docs/progress/D5.m
 
 D6, the fifth dogfood run: merged #44 (run 49417135384), 9 of 9 videos end to end. Follow-ups P29–P31 in `docs/dogfood.md`.
 
+## Wave 9 (running): package A (editor control) + inspect leftovers
+
+Source: `docs/handoff-2026-12-13.md` "Package A" (items 2, 3, 4, 6; items 1 and 5 were A1) and its two design rules:
+anchored to steps (stored in `edits.json`/style file, survives a re-shoot), same control for Claude and the user (MCP
+tool or parameter + Studio control, agent changes through review-before-apply). Studio texts in both resx files, each
+task in its own key block. Studio has never been seen on screen by a session: each A task adds a desktop test that
+saves PNG screenshots of its new Studio controls (EN and DE) and uploads them as a CI artifact.
+
+| Id | Task | Owns | Status |
+|---|---|---|---|
+| A2 | Zoom and pan anchored to steps: zoom on a step's element (padding, zoom level, ease in/out), held until a given step; manual zoom areas for hand recordings; rendered at export and in preview; survives `reshoot` (element bounds of the new take). MCP `add_zoom` (or a parameter on an existing tool), Studio zoom track/inspector. | new `Glasstake.Editing/Zoom/`, the zoom stage in `RecordingExport.cs`, zoom kind in `Shots/AnchoredEdits.cs` (additive), new `Glasstake.Studio/Editor/EditorWindow.Zoom.cs`, MCP zoom tool | open |
+| A3 | Overlay style + brand: caption font, size, color, box/shadow, free position (drag); highlight color, stroke, dim strength; arrows and number badges; fade in/out (exposes `AnchoredEdit.Thickness`/`FontSize`); a brand template (saved set of colors, font, background from A1's `style.json`) applied to all videos with per-video overrides. MCP parameters on `add_caption`/`add_highlight`/`set_style`, Studio inspector. | `Glasstake.Editing/Overlay.cs`, style fields in `Shots/AnchoredEdits.cs` (additive), `Glasstake.Editing/Style/` (brand), new `Glasstake.Studio/Editor/EditorWindow.Overlay.cs`, `OverlayLayer.cs` | open |
+| A4 | Cursor: larger cursor, smoothing, click effect (ripple) from the click positions of `ShotFilm`'s step results (and per-frame cursor positions recorded for hand recordings if needed); MCP `set_cursor` (or style parameter), Studio toggle. | new `Glasstake.Editing/Cursor/`, cursor recording in `Glasstake.Capture` (additive), click positions in `Shots/ShotFilm.cs` (minimal), new `Glasstake.Studio/Editor/EditorWindow.Cursor.cs` | open |
+| P9x | Inspect leftovers from D6: P29 `generated` mask on the innermost field, never a page/panel holding the entropy or another suggestion; P30 popup items listed twice in inspect (both under the main window's title): log the popup windows inspect sees, drop copies by the twin rule under one window; P31 dogfood script retry. | `Glasstake.Direct/Inspect/`, `Glasstake.Direct/PopupItems.cs`, `samples/dogfood/inspect.ps1` | open |
+
+Shared files (`RecordingExport.cs`, `AnchoredEdits.cs`, `EditorWindow.xaml(.cs)`, resx, `EditTools.cs`): additive
+changes only, each task in its own region; the orchestrator merges in order A3 → A2 → A4 and resolves conflicts.
+
+After wave 9: one demo run (reshoot of the WPF sample against `--v2` keeps zoom, background, overlay styles and cursor)
+plus Studio screenshots for Amir to try the controls by hand.
+
 ## Later
 
 Text guide in German with translated captions; one Glasstake link that always serves the newest take; upload adapters (YouTube, help centers); Git LFS for large videos; a hosted Glasstake runner; FCPXML export for real editing in other editors.
