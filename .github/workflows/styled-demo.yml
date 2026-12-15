@@ -18,10 +18,15 @@ name: Styled demo
 #                 summary.md (what carried over) and contact-sheet.png, and calls get_style/get_cursor/list_zooms
 #                 over MCP stdio (read only). summary.md also goes to the job summary.
 #
-# Everything lands in the artifact "styled-demo". workflow_dispatch only.
+# Everything lands in the artifact "styled-demo". Runs on demand, and on pull requests that change the demo itself
+# (a workflow file that is not on main yet cannot be dispatched; the pull request run registers it).
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/styled-demo.yml
+      - samples/styled-demo/**
 
 jobs:
   styled-demo:
@@ -139,6 +144,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          if (-not (Test-Path $env:REPORT)) { Write-Host "The report tool was not built."; exit 0 }
           & $env:REPORT summary --out $env:OUT
           if (Test-Path "$env:OUT\summary.md") { Get-Content "$env:OUT\summary.md" -Raw | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
           exit 0
