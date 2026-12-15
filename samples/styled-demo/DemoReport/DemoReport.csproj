@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The styled demo's report tool (.github/workflows/styled-demo.yml): stills of a re-shot version exactly as the
+       export paints them (cursor → zoom → look → preset size), facts per version, a v1/v2 summary and contact sheet,
+       and read-only MCP calls over stdio. Not part of Glasstake.sln: only the demo workflow builds it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>styled-demo-report</AssemblyName>
+    <RootNamespace>Glasstake.StyledDemo</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Glasstake.Editing\Glasstake.Editing.csproj" />
+  </ItemGroup>
+</Project>

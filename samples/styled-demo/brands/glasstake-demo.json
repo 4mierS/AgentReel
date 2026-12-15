@@ -1,0 +1,26 @@
+{
+  "name": "Glasstake demo",
+  "look": {
+    "background": "#0EA5E9",
+    "backgroundTo": "#6366F1",
+    "gradientAngle": 135,
+    "padding": 56,
+    "cornerRadius": 14,
+    "shadow": 50,
+    "shadowBlur": 28,
+    "shadowOffset": 10,
+    "aspect": "16:9"
+  },
+  "overlays": {
+    "font": "Segoe UI",
+    "fontSize": 20,
+    "textColor": "#FFFFFF",
+    "boxColor": "#E61E1B4B",
+    "backdrop": "box",
+    "color": "#F59E0B",
+    "thickness": 3,
+    "dim": 0.35,
+    "fadeInMs": 250,
+    "fadeOutMs": 250
+  }
+}

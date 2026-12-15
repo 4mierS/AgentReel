@@ -1,0 +1,14 @@
+{
+  // The styled demo's registry (.github/workflows/styled-demo.yml). The workflow copies it next to the shot list
+  // folder (GLASSTAKE_SHOTLISTS/styled-demo), so the look, cursor and zooms that live with the shot list are found.
+  "version": 1,
+  "videos": [
+    {
+      "id": "styled-demo",
+      "title": "Save an invoice as PNG (styled)",
+      "shotList": "styled-demo",
+      "appVersion": "1.0.0",
+      "visualThreshold": 3
+    }
+  ]
+}

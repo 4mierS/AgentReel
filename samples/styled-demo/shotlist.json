@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "styled-demo",
+  "description": "The styled demo (.github/workflows/styled-demo.yml): save an invoice as PNG in the WPF sample app, with captions, highlights, an arrow, number badges, a zoom, the own cursor, a brand and a look. Re-shot against the sample's v2 (Export moves to the right, Customer becomes Client). CI passes the app with --app.",
+  "app": {
+    "path": "Glasstake.Direct.SampleApp.exe",
+    "windowTitle": "Glasstake Sample"
+  },
+  "steps": [
+    { "id": "open", "action": "launch" },
+    { "id": "customer", "action": "type", "target": { "automationId": "CustomerBox", "controlType": "Edit" }, "text": "Acme Corp", "caption": "Type the customer" },
+    { "id": "export", "action": "click", "target": { "automationId": "ExportButton", "controlType": "Button" }, "caption": "Click Export…", "expect": { "windowTitle": "Export" } },
+    { "id": "format", "action": "select", "target": { "automationId": "FormatBox", "controlType": "ComboBox" }, "text": "PNG", "caption": "Pick PNG" },
+    { "id": "save", "action": "click", "target": { "name": "Save", "controlType": "Button", "window": "Export" }, "caption": "Save the invoice" },
+    { "id": "saved", "action": "waitFor", "target": { "name": "Saved invoice-acme-corp.png", "controlType": "Text" }, "ms": 5000 }
+  ]
+}
